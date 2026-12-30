@@ -41,7 +41,7 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Subject
-import androidx.compose.material3.CircularProgressIndicator
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -323,7 +323,7 @@ fun AgentScreen(
                         steps = AgentStepTracker.markRunning(steps, 2)
                         partialBuf = StringBuilder()
                         val (tasks, _) = llamaEngine.runSinglePrompt(
-                            systemPrompt = "$NO_EXTERNAL_ACTION_GUARD کارهای لازم ذکرشده در یادداشت را به‌صورت چک‌لیست با «☐ » در هر خط استخراج کن. اگر کاری ذکر نشده بنویس: «کار مشخصی ذکر نشده است.»",
+                            systemPrompt = "$NO_EXTERNAL_ACTION_GUARD کارهای لازم ذکرشده در یادداشت را به‌صورت چک‌لیست با «- [ ] » در هر خط استخراج کن. اگر کاری ذکر نشده بنویس: «کار مشخصی ذکر نشده است.»",
                             userPrompt = rawNote,
                             maxTokens = 240,
                             onTokenChunk = { partialBuf.append(it) }
@@ -854,9 +854,8 @@ private fun AgentStepRow(step: AgentStepItem) {
             modifier = Modifier.weight(1f)
         ) {
             when (step.status) {
-                AgentStepStatus.RUNNING -> CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp),
+                AgentStepStatus.RUNNING -> ShardyMorphLoadingIndicator(
+                    size = 18.dp,
                     color = BrandCyan
                 )
                 AgentStepStatus.DONE -> Icon(

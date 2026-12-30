@@ -1,7 +1,6 @@
 package com.offlineai.app.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,26 +47,32 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.offlineai.app.core.format.PersianFormat
 import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.PersianAsrModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
+import com.offlineai.app.ui.theme.BrandBlue
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandGradientHorizontal
 import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
+import com.offlineai.app.ui.theme.ShardySprings
 import com.offlineai.app.ui.theme.StatusError
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
+import com.offlineai.app.ui.theme.expressiveClickable
+import com.offlineai.app.ui.theme.rememberReduceMotion
 
 @Composable
 fun ModernCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 24.dp,
     highlightBorder: Boolean = false,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable () -> Unit
@@ -83,16 +89,66 @@ fun ModernCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.expressiveClickable(onClick = onClick) else Modifier),
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        color = containerColor,
         tonalElevation = if (extended.isDark) 2.dp else 1.dp,
-        shadowElevation = if (extended.isDark) 8.dp else 3.dp,
+        shadowElevation = if (extended.isDark) 6.dp else 2.dp,
         border = border
     ) {
         Box(modifier = Modifier.padding(contentPadding)) {
             content()
         }
+    }
+}
+
+/**
+ * Glassmorphic hero surface strictly for Hero Cards over dark Aurora backdrop (DESIGN.md),
+ * automatically falling back to clean elevated container on Light themes.
+ */
+@Composable
+fun ShardyGlassHeroCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 28.dp,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable () -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val bgBrush = if (extended.isDark) {
+        Brush.linearGradient(
+            listOf(
+                extended.glassFill,
+                BrandBlue.copy(alpha = 0.22f),
+                BrandViolet.copy(alpha = 0.20f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerLowest,
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgBrush)
+            .border(
+                width = 1.25.dp,
+                brush = if (extended.isDark) BrandGradientHorizontal else Brush.horizontalGradient(
+                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                ),
+                shape = shape
+            )
+            .then(if (onClick != null) Modifier.expressiveClickable(onClick = onClick) else Modifier)
+            .padding(contentPadding)
+    ) {
+        content()
     }
 }
 
@@ -104,24 +160,24 @@ fun GradientActionButton(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     val bgBrush = if (enabled) {
         BrandGradientHorizontal
     } else {
         Brush.horizontalGradient(
             listOf(
-                MaterialTheme.colorScheme.surfaceVariant,
-                MaterialTheme.colorScheme.surfaceVariant
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.colorScheme.surfaceContainerHigh
             )
         )
     }
     Box(
         modifier = modifier
-            .height(52.dp)
+            .heightIn(min = 50.dp)
             .clip(shape)
             .background(bgBrush)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .expressiveClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -140,7 +196,10 @@ fun GradientActionButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -164,6 +223,7 @@ fun StatusPill(
             color = contentColor,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
@@ -323,7 +383,7 @@ fun PersianScreenTopBar(
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(LocalExtendedColors.current.surfaceElevated)
             ) {
@@ -340,13 +400,17 @@ fun PersianScreenTopBar(
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -363,6 +427,7 @@ fun LiveWaveformVisualizer(
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = rememberReduceMotion()
     val barCount = 32
     val safeSamples = if (amplitudes.isEmpty()) List(barCount) { 0.08f } else {
         if (amplitudes.size >= barCount) amplitudes.takeLast(barCount)
@@ -371,7 +436,7 @@ fun LiveWaveformVisualizer(
 
     val animatedAlpha by animateFloatAsState(
         targetValue = if (isActive) 1f else 0.45f,
-        animationSpec = tween(250),
+        animationSpec = ShardySprings.effectsFast(reduceMotion),
         label = "waveform_alpha"
     )
 

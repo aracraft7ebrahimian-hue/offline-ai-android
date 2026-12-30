@@ -165,7 +165,7 @@ fun FloatingVoiceToggleCard(
                                 else -> "خاموش"
                             },
                             containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
-                            contentColor = if (isRunning) StatusSuccess else StatusWarning
+                            contentColor = if (isRunning) extended.statusSuccessText else extended.statusWarningText
                         )
                         val modeLabel = if (deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected) {
                             "درج مستقیم"
@@ -200,7 +200,7 @@ fun FloatingVoiceToggleCard(
                                     onNeedOverlay = { showOverlayPermissionDialog = true },
                                     onNeedMic = { showMicPermissionDialog = true },
                                     onNeedModel = {
-                                        onShowMessage("برای آیکون شناور ابتدا مدل تبدیل صدا به متن را از صفحه مدل‌ها دانلود کنید.")
+                                        onShowMessage("برای آیکون شناور ابتدا بسته تبدیل صدا به متن را از صفحه مدل‌ها دانلود کنید.")
                                         onOpenModels()
                                     },
                                     onStarted = { onShowMessage("آیکون شناور شاردی فعال شد.") }
@@ -217,7 +217,7 @@ fun FloatingVoiceToggleCard(
 
             // Full readable description (never truncated or hidden under Switch!)
             Text(
-                text = "روی هر برنامه ضربه بزنید، صحبت کنید و با دکمه «قطع و کپی» یا درج مستقیم، متن فارسی را بفرستید. در حالت عادی بدون مصرف باتری.",
+                text = "روی هر برنامه ضربه بزنید، صحبت کنید و با دکمه «قطع و درج»، متن تمیزشده فارسی را مستقیم سر نشانگر بنویسید یا کپی کنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -226,8 +226,8 @@ fun FloatingVoiceToggleCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     FilledTonalButton(
                         onClick = { FloatingVoiceService.showIcon(context) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(44.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Text("نمایش دوباره آیکون", maxLines = 1, softWrap = false)
                     }
@@ -246,7 +246,7 @@ fun FloatingVoiceToggleCard(
                 )
             },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         showOverlayPermissionDialog = false
                         val intent = Intent(
@@ -254,11 +254,15 @@ fun FloatingVoiceToggleCard(
                             Uri.parse("package:${context.packageName}")
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(intent) }
-                    }
+                    },
+                    shape = RoundedCornerShape(12.dp)
                 ) { Text("رفتن به تنظیمات") }
             },
             dismissButton = {
-                TextButton(onClick = { showOverlayPermissionDialog = false }) { Text("انصراف") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showOverlayPermissionDialog = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("انصراف") }
             }
         )
     }
@@ -273,7 +277,7 @@ fun FloatingVoiceToggleCard(
                 )
             },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         showMicPermissionDialog = false
                         val intent = Intent(
@@ -281,11 +285,15 @@ fun FloatingVoiceToggleCard(
                             Uri.parse("package:${context.packageName}")
                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { context.startActivity(intent) }
-                    }
+                    },
+                    shape = RoundedCornerShape(12.dp)
                 ) { Text("تنظیمات برنامه") }
             },
             dismissButton = {
-                TextButton(onClick = { showMicPermissionDialog = false }) { Text("بستن") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { showMicPermissionDialog = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("بستن") }
             }
         )
     }

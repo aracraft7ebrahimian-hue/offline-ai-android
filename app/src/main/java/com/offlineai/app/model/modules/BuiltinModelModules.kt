@@ -10,8 +10,8 @@ import com.offlineai.app.model.ModelCapability
  */
 object PersianAsrModelModule : AiModelModule {
     override val id: String = "tinyasr_fa"
-    override val nameFa: String = "موتور تبدیل صدای فارسی به متن"
-    override val subtitleFa: String = "تبدیل دقیق گفتار فارسی با نقطه‌گذاری و تایم‌استمپ"
+    override val nameFa: String = "مدل صدای فارسی شاردی"
+    override val subtitleFa: String = "تبدیل گفتار فارسی با نقطه‌گذاری"
     override val descriptionFa: String =
         "موتور سبک و سریع تبدیل صدا به متن فارسی، بهینه برای ضبط زنده، تبدیل فایل صوتی و زیرنویس ویدیو با مصرف رم حدود ۱۰۰ مگابایت."
     override val capability: ModelCapability = ModelCapability.SPEECH_TO_TEXT
@@ -32,8 +32,8 @@ object PersianAsrModelModule : AiModelModule {
  */
 object SileroVadModelModule : AiModelModule {
     override val id: String = "silero_vad"
-    override val nameFa: String = "تشخیص هوشمند گفتار از سکوت"
-    override val subtitleFa: String = "جداسازی صدای انسان از نویز و برش دقیق جملات"
+    override val nameFa: String = "تشخیص گفتار شاردی"
+    override val subtitleFa: String = "جداسازی صدا از سکوت و نویز"
     override val descriptionFa: String =
         "فیلتر سبک تشخیص گفتار برای بهبود دقت ضبط زنده، یادداشت صوتی و تبدیل فایل‌های طولانی."
     override val capability: ModelCapability = ModelCapability.VOICE_ACTIVITY_DETECTION

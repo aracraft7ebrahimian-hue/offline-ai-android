@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -130,11 +130,7 @@ fun FileScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                CircularProgressIndicator(
-                                    color = BrandCyan,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                ShardyMorphLoadingIndicator(size = 22.dp, color = BrandCyan)
                                 Text(
                                     text = "در حال بررسی فایل صوتی...",
                                     style = MaterialTheme.typography.bodyMedium

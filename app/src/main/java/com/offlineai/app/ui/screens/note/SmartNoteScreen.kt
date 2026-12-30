@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.CircularProgressIndicator
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -349,7 +349,7 @@ fun SmartNoteScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             if (isSummarizing) {
-                                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                                ShardyMorphLoadingIndicator(size = 30.dp, color = Color.White)
                             } else {
                                 Icon(
                                     imageVector = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,

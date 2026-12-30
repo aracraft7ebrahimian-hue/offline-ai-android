@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +159,7 @@ fun SemanticSearchScreen(
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = BrandCyan)
+                        ShardyMorphLoadingIndicator(size = 32.dp, color = BrandCyan)
                     }
                 }
             } else if (hasSearched && hits.isEmpty()) {

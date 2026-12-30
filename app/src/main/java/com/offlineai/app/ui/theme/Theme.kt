@@ -1,5 +1,10 @@
 package com.offlineai.app.ui.theme
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -7,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -22,6 +29,11 @@ data class OfflineAiExtendedColors(
     val textMuted: Color,
     val accentStart: Color,
     val accentEnd: Color,
+    val glassFill: Color,
+    val glassBorder: Color,
+    val statusSuccessText: Color,
+    val statusWarningText: Color,
+    val statusErrorText: Color,
     val isDark: Boolean
 ) {
     val accentBrush: Brush
@@ -35,54 +47,79 @@ val LocalExtendedColors = staticCompositionLocalOf {
         surfaceElevated = NavySurfaceElevated,
         surfaceHighlight = NavySurfaceHighlight,
         textMuted = NavyTextMuted,
-        accentStart = BrandTurquoise,
+        accentStart = BrandCyan,
         accentEnd = BrandViolet,
+        glassFill = Color(0x66141C3C),
+        glassBorder = Color(0x5522D3EE),
+        statusSuccessText = StatusSuccess,
+        statusWarningText = StatusWarning,
+        statusErrorText = StatusError,
         isDark = true
     )
 }
 
 private val NavyDarkColors = darkColorScheme(
     primary = BrandCyan,
-    onPrimary = Color(0xFF04131D),
-    primaryContainer = Color(0xFF0D3B52),
+    onPrimary = Color(0xFF031520),
+    primaryContainer = Color(0xFF0E3A54),
     onPrimaryContainer = Color(0xFFCFFAFE),
-    secondary = BrandViolet,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF2D1E5F),
-    onSecondaryContainer = Color(0xFFEDE9FE),
-    tertiary = BrandTurquoise,
-    onTertiary = Color(0xFF04221E),
+    secondary = Color(0xFF60A5FA),
+    onSecondary = Color(0xFF061B3A),
+    secondaryContainer = Color(0xFF1E3A8A),
+    onSecondaryContainer = Color(0xFFDBEAFE),
+    tertiary = BrandViolet,
+    onTertiary = Color(0xFF1B0633),
+    tertiaryContainer = Color(0xFF3B1764),
+    onTertiaryContainer = Color(0xFFF3E8FF),
     background = NavyBackground,
     onBackground = NavyTextPrimary,
     surface = NavySurface,
     onSurface = NavyTextPrimary,
     surfaceVariant = NavySurfaceElevated,
     onSurfaceVariant = NavyTextSecondary,
+    surfaceContainerLowest = NavySurfaceLowest,
+    surfaceContainerLow = NavySurfaceLow,
+    surfaceContainer = NavySurface,
+    surfaceContainerHigh = NavySurfaceElevated,
+    surfaceContainerHighest = NavySurfaceHighlight,
     outline = NavyBorder,
-    error = StatusError,
-    onError = Color.White
+    outlineVariant = Color(0xFF1F2D59),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF3B0606),
+    errorContainer = Color(0xFF5A1620),
+    onErrorContainer = Color(0xFFFEE2E2)
 )
 
 private val AmoledDarkColors = darkColorScheme(
-    primary = AmoledAccent,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF2A1645),
-    onPrimaryContainer = Color(0xFFF3E8FF),
+    primary = BrandCyan,
+    onPrimary = Color(0xFF031520),
+    primaryContainer = Color(0xFF0B3247),
+    onPrimaryContainer = Color(0xFFCFFAFE),
     secondary = AmoledAccentGlow,
-    onSecondary = Color(0xFF1A092E),
-    secondaryContainer = Color(0xFF23163B),
-    onSecondaryContainer = Color(0xFFEDE9FE),
-    tertiary = BrandTurquoise,
-    onTertiary = Color(0xFF04221E),
+    onSecondary = Color(0xFF1D0736),
+    secondaryContainer = Color(0xFF341657),
+    onSecondaryContainer = Color(0xFFF3E8FF),
+    tertiary = BrandMagenta,
+    onTertiary = Color(0xFF2E0538),
+    tertiaryContainer = Color(0xFF4A1154),
+    onTertiaryContainer = Color(0xFFFAE8FF),
     background = AmoledBackground,
     onBackground = AmoledTextPrimary,
     surface = AmoledSurface,
     onSurface = AmoledTextPrimary,
     surfaceVariant = AmoledSurfaceElevated,
     onSurfaceVariant = AmoledTextSecondary,
+    surfaceContainerLowest = AmoledSurfaceLowest,
+    surfaceContainerLow = AmoledSurfaceLow,
+    surfaceContainer = AmoledSurface,
+    surfaceContainerHigh = AmoledSurfaceElevated,
+    surfaceContainerHighest = AmoledSurfaceHighlight,
     outline = AmoledBorder,
-    error = StatusError,
-    onError = Color.White
+    outlineVariant = Color(0xFF231D3B),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF3B0606),
+    errorContainer = Color(0xFF52131B),
+    onErrorContainer = Color(0xFFFEE2E2)
 )
 
 private val CleanLightColors = lightColorScheme(
@@ -90,44 +127,127 @@ private val CleanLightColors = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = Color(0xFFCFFAFE),
     onPrimaryContainer = Color(0xFF083344),
-    secondary = BrandPurple,
+    secondary = BrandBlue,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEDE9FE),
-    onSecondaryContainer = Color(0xFF2E1065),
-    tertiary = Color(0xFF0D9488),
+    secondaryContainer = Color(0xFFDBEAFE),
+    onSecondaryContainer = Color(0xFF1E3A8A),
+    tertiary = Color(0xFF7E22CE),
     onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF3E8FF),
+    onTertiaryContainer = Color(0xFF3B0764),
     background = CleanLightBackground,
     onBackground = CleanLightTextPrimary,
     surface = CleanLightSurface,
     onSurface = CleanLightTextPrimary,
     surfaceVariant = CleanLightSurfaceElevated,
     onSurfaceVariant = CleanLightTextSecondary,
+    surfaceContainerLowest = CleanLightSurfaceLowest,
+    surfaceContainerLow = CleanLightSurfaceLow,
+    surfaceContainer = CleanLightSurface,
+    surfaceContainerHigh = CleanLightSurfaceElevated,
+    surfaceContainerHighest = CleanLightSurfaceHighlight,
     outline = CleanLightBorder,
-    error = StatusError,
-    onError = Color.White
+    outlineVariant = Color(0xFFD5E3EE),
+    error = StatusErrorDarkText,
+    onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D)
 )
 
 private val WarmCreamColors = lightColorScheme(
     primary = CreamPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEDE9FE),
-    onPrimaryContainer = Color(0xFF2E1065),
-    secondary = CreamAccent,
+    primaryContainer = Color(0xFFEFE2FF),
+    onPrimaryContainer = Color(0xFF3B0764),
+    secondary = BrandBlue,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF5E8FF),
-    onSecondaryContainer = Color(0xFF3B0764),
-    tertiary = Color(0xFF0891B2),
+    secondaryContainer = Color(0xFFDBEAFE),
+    onSecondaryContainer = Color(0xFF1E3A8A),
+    tertiary = CleanLightPrimary,
     onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFCFFAFE),
+    onTertiaryContainer = Color(0xFF083344),
     background = CreamBackground,
     onBackground = CreamTextPrimary,
     surface = CreamSurface,
     onSurface = CreamTextPrimary,
     surfaceVariant = CreamSurfaceElevated,
     onSurfaceVariant = CreamTextSecondary,
+    surfaceContainerLowest = CreamSurfaceLowest,
+    surfaceContainerLow = CreamSurfaceLow,
+    surfaceContainer = CreamSurface,
+    surfaceContainerHigh = CreamSurfaceElevated,
+    surfaceContainerHighest = CreamSurfaceHighlight,
     outline = CreamBorder,
-    error = StatusError,
-    onError = Color.White
+    outlineVariant = Color(0xFFDFD3C2),
+    error = StatusErrorDarkText,
+    onError = Color.White,
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF7F1D1D)
 )
+
+/**
+ * Calm dark Aurora backdrop for Navy & AMOLED dark themes (DESIGN.md),
+ * and clean minimal backdrop for White & Warm Cream light themes.
+ */
+@Composable
+fun ShardyAuroraBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(bg)
+    ) {
+        if (extended.isDark) {
+            val auroraAlpha = if (extended.themeMode == ShardyThemeMode.AMOLED_DARK) 0.14f else 0.22f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(BrandCyan.copy(alpha = auroraAlpha), Color.Transparent),
+                        center = Offset(w * 0.85f, h * 0.08f),
+                        radius = w * 0.72f
+                    ),
+                    radius = w * 0.72f,
+                    center = Offset(w * 0.85f, h * 0.08f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(BrandBlue.copy(alpha = auroraAlpha * 0.9f), Color.Transparent),
+                        center = Offset(w * 0.15f, h * 0.26f),
+                        radius = w * 0.65f
+                    ),
+                    radius = w * 0.65f,
+                    center = Offset(w * 0.15f, h * 0.26f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(BrandViolet.copy(alpha = auroraAlpha * 0.85f), Color.Transparent),
+                        center = Offset(w * 0.78f, h * 0.62f),
+                        radius = w * 0.70f
+                    ),
+                    radius = w * 0.70f,
+                    center = Offset(w * 0.78f, h * 0.62f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(BrandMagenta.copy(alpha = auroraAlpha * 0.55f), Color.Transparent),
+                        center = Offset(w * 0.20f, h * 0.88f),
+                        radius = w * 0.55f
+                    ),
+                    radius = w * 0.55f,
+                    center = Offset(w * 0.20f, h * 0.88f)
+                )
+            }
+        }
+        content()
+    }
+}
 
 @Composable
 fun OfflineAiTheme(
@@ -148,8 +268,13 @@ fun OfflineAiTheme(
             surfaceElevated = NavySurfaceElevated,
             surfaceHighlight = NavySurfaceHighlight,
             textMuted = NavyTextMuted,
-            accentStart = BrandTurquoise,
+            accentStart = BrandCyan,
             accentEnd = BrandViolet,
+            glassFill = Color(0x88141C3C),
+            glassBorder = Color(0x5522D3EE),
+            statusSuccessText = Color(0xFF34D399),
+            statusWarningText = Color(0xFFFBBF24),
+            statusErrorText = Color(0xFFF87171),
             isDark = true
         )
         ShardyThemeMode.AMOLED_DARK -> OfflineAiExtendedColors(
@@ -158,8 +283,13 @@ fun OfflineAiTheme(
             surfaceElevated = AmoledSurfaceElevated,
             surfaceHighlight = AmoledSurfaceHighlight,
             textMuted = AmoledTextMuted,
-            accentStart = AmoledAccentGlow,
-            accentEnd = BrandPurple,
+            accentStart = BrandCyan,
+            accentEnd = BrandMagenta,
+            glassFill = Color(0x99110F1E),
+            glassBorder = Color(0x55A855F7),
+            statusSuccessText = Color(0xFF34D399),
+            statusWarningText = Color(0xFFFBBF24),
+            statusErrorText = Color(0xFFF87171),
             isDark = true
         )
         ShardyThemeMode.CLEAN_LIGHT -> OfflineAiExtendedColors(
@@ -168,8 +298,13 @@ fun OfflineAiTheme(
             surfaceElevated = CleanLightSurfaceElevated,
             surfaceHighlight = CleanLightSurfaceHighlight,
             textMuted = CleanLightTextMuted,
-            accentStart = Color(0xFF06B6D4),
-            accentEnd = Color(0xFF0891B2),
+            accentStart = CleanLightPrimary,
+            accentEnd = BrandBlue,
+            glassFill = CleanLightSurfaceLow,
+            glassBorder = CleanLightBorder,
+            statusSuccessText = StatusSuccessDarkText,
+            statusWarningText = StatusWarningDarkText,
+            statusErrorText = StatusErrorDarkText,
             isDark = false
         )
         ShardyThemeMode.WARM_CREAM -> OfflineAiExtendedColors(
@@ -178,8 +313,13 @@ fun OfflineAiTheme(
             surfaceElevated = CreamSurfaceElevated,
             surfaceHighlight = CreamSurfaceHighlight,
             textMuted = CreamTextMuted,
-            accentStart = Color(0xFF9333EA),
-            accentEnd = Color(0xFF7C3AED),
+            accentStart = CreamPrimary,
+            accentEnd = BrandBlue,
+            glassFill = CreamSurfaceLow,
+            glassBorder = CreamBorder,
+            statusSuccessText = StatusSuccessDarkText,
+            statusWarningText = StatusWarningDarkText,
+            statusErrorText = StatusErrorDarkText,
             isDark = false
         )
     }

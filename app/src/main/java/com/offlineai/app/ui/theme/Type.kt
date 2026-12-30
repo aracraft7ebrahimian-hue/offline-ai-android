@@ -15,18 +15,36 @@ val VazirmatnFontFamily = FontFamily(
     Font(R.font.vazirmatn_bold, FontWeight.Bold)
 )
 
+/**
+ * Material 3 Expressive Persian Typography (DESIGN.md):
+ * - Vazirmatn everywhere
+ * - Emphasized hero headlines vs calm bodyLarge supporting copy
+ * - Body text >= 16sp, labels >= 12sp, generous 1.5x line height
+ */
 val OfflineAiTypography = Typography(
+    displayMedium = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 48.sp
+    ),
     displaySmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 40.sp
+        fontSize = 30.sp,
+        lineHeight = 44.sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = VazirmatnFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 38.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
-        lineHeight = 34.sp
+        lineHeight = 36.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
@@ -38,7 +56,7 @@ val OfflineAiTypography = Typography(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
-        lineHeight = 28.sp
+        lineHeight = 27.sp
     ),
     titleMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
@@ -48,33 +66,33 @@ val OfflineAiTypography = Typography(
     ),
     titleSmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 28.sp
+        lineHeight = 25.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
+        fontSize = 16.sp,
         lineHeight = 24.sp
     ),
     bodySmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 20.sp
+        fontSize = 14.sp,
+        lineHeight = 21.sp
     ),
     labelLarge = TextStyle(
         fontFamily = VazirmatnFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 21.sp
     ),
     labelMedium = TextStyle(
         fontFamily = VazirmatnFontFamily,
@@ -84,8 +102,8 @@ val OfflineAiTypography = Typography(
     ),
     labelSmall = TextStyle(
         fontFamily = VazirmatnFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 18.sp
     )
 )

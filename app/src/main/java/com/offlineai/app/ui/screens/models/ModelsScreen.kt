@@ -152,7 +152,7 @@ fun ModelsScreen(
             if (!allAsrReady) {
                 item {
                     GradientActionButton(
-                        text = "دانلود هم‌زمان بسته تبدیل صدای فارسی (~۳۶ مگابایت)",
+                        text = "دانلود بسته صدای فارسی (~۳۶ مگابایت)",
                         icon = Icons.Outlined.CloudDownload,
                         onClick = { modelManager.downloadAllAsrModels() },
                         modifier = Modifier.fillMaxWidth()

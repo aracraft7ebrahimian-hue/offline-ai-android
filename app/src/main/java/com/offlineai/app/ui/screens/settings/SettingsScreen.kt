@@ -615,7 +615,7 @@ fun SettingsScreen(
             title = { Text("پاک کردن تمام تاریخچه؟") },
             text = { Text("تمامی صداها، یادداشت‌ها، گفتگوها و حافظه جستجوی معنایی به‌طور کامل از گوشی حذف خواهند شد.") },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         showClearDialog = false
                         scope.launch {
@@ -625,11 +625,18 @@ fun SettingsScreen(
                             onShowMessage("تمامی تاریخچه شاردی پاک شد.")
                         }
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = StatusError.copy(alpha = 0.16f),
+                        contentColor = extended.statusErrorText
+                    )
                 ) { Text("پاک کردن همه") }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text("انصراف") }
+                OutlinedButton(
+                    onClick = { showClearDialog = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("انصراف") }
             }
         )
     }
@@ -640,17 +647,24 @@ fun SettingsScreen(
             title = { Text("حذف توکن شخصی؟") },
             text = { Text("توکن شخصی شما به‌طور کامل از حافظه امن گوشی پاک می‌شود و چت آنلاین دوباره به حالت پیش‌فرض برمی‌گردد.") },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         showDeleteTokenDialog = false
                         tokenStore.clearToken()
                         onShowMessage("توکن شخصی شما با موفقیت حذف شد.")
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = StatusError.copy(alpha = 0.16f),
+                        contentColor = extended.statusErrorText
+                    )
                 ) { Text("حذف توکن") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteTokenDialog = false }) { Text("انصراف") }
+                OutlinedButton(
+                    onClick = { showDeleteTokenDialog = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("انصراف") }
             }
         )
     }
@@ -674,18 +688,19 @@ private fun PrimaryModeTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
+            .height(48.dp)
             .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent)
             .border(
-                width = if (selected) 1.dp else 0.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent,
+                width = if (selected) 1.2.dp else 0.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else Color.Transparent,
                 shape = shape
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -717,7 +732,7 @@ private fun CompactThemeStyleCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
             .clip(shape)
@@ -735,8 +750,8 @@ private fun CompactThemeStyleCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .height(40.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(bg)
                 .padding(6.dp)
         ) {
@@ -778,14 +793,15 @@ private fun SettingsActionRow(
     isDestructive: Boolean = false,
     enabled: Boolean = true
 ) {
+    val extended = LocalExtendedColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
                 .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
@@ -801,9 +817,10 @@ private fun SettingsActionRow(
             OutlinedButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError)
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = extended.statusErrorText),
+                modifier = Modifier.height(48.dp)
             ) {
                 Text(buttonLabel, maxLines = 1, softWrap = false)
             }
@@ -811,8 +828,9 @@ private fun SettingsActionRow(
             FilledTonalButton(
                 onClick = onClick,
                 enabled = enabled,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.height(48.dp)
             ) {
                 Text(buttonLabel, maxLines = 1, softWrap = false)
             }

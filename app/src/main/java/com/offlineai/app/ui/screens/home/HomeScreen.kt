@@ -1,14 +1,13 @@
 package com.offlineai.app.ui.screens.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,10 +41,13 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.offlineai.app.R
 import com.offlineai.app.core.config.AppConfig
@@ -77,24 +81,28 @@ import com.offlineai.app.model.modules.SemanticEmbeddingModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
 import com.offlineai.app.ui.components.FloatingVoiceToggleCard
 import com.offlineai.app.ui.components.GradientActionButton
-import com.offlineai.app.ui.components.ModernCard
+import com.offlineai.app.ui.components.ShardyGlassHeroCard
 import com.offlineai.app.ui.components.StatusPill
+import com.offlineai.app.ui.theme.BrandBlue
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandGradientDiagonal
-import com.offlineai.app.ui.theme.BrandTurquoise
+import com.offlineai.app.ui.theme.BrandMagenta
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
+import com.offlineai.app.ui.theme.expressiveClickable
 
 private val AccentEmerald = Color(0xFF10B981)
-private val AccentSky = Color(0xFF0EA5E9)
-private val AccentIndigo = Color(0xFF6366F1)
 private val AccentAmber = Color(0xFFF59E0B)
-private val AccentPink = Color(0xFFEC4899)
-private val AccentTeal = Color(0xFF14B8A6)
-private val AccentPurple = Color(0xFFA855F7)
 
+/**
+ * Material 3 Expressive Bento Grid HomeScreen (DESIGN.md):
+ * - Calm brand top bar over Dark Aurora backdrop (or clean daylight white/cream)
+ * - 1 Glassmorphic Hero Tile for Shardy Chat (Offline + Online)
+ * - Asymmetric Bento Grid tiles of varied sizes, radii, M3 surface container levels, and emphasis
+ * - Zero uniform repetitive rectangles, zero emoji icons, zero wrapping badges, >=48dp touch targets
+ */
 @Composable
 fun HomeScreen(
     modelManager: ModelManager,
@@ -132,118 +140,178 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Creative Brand Header with Logo, Tagline, Live Status & Quick Start
+        // 1. Calm Brand Header (No heavy box — lets Aurora backdrop shine)
         item {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                BrandTurquoise.copy(alpha = if (extended.isDark) 0.14f else 0.12f),
-                                BrandViolet.copy(alpha = if (extended.isDark) 0.18f else 0.10f)
-                            )
-                        )
-                    )
-                    .border(1.dp, BrandCyan.copy(alpha = 0.30f), RoundedCornerShape(24.dp))
-                    .padding(16.dp)
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, BrandCyan.copy(alpha = if (extended.isDark) 0.65f else 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.shardy_logo_circle),
+                        contentDescription = "لوگوی Shardy",
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppConfig.APP_BRAND_EN,
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            brush = if (extended.isDark) BrandGradientDiagonal else Brush.horizontalGradient(
+                                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary)
+                            )
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "هوش مصنوعی آفلاین و آنلاین",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                // 48x48dp touch target rounded-square quick buttons
+                IconButton(
+                    onClick = onOpenModels,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Memory,
+                        contentDescription = "مدیریت مدل‌ها",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = onOpenTokenSetup,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = "توکن شخصی",
+                        tint = if (hasPersonalToken) extended.statusSuccessText else MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        // 2. BENTO HERO TILE — Glassmorphic Shardy Chat (Offline + Online)
+        item {
+            ShardyGlassHeroCard(
+                cornerRadius = 30.dp,
+                contentPadding = PaddingValues(20.dp),
+                onClick = if (isChatReady) onOpenChatOffline else onOpenChatOnline
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF051433))
-                                .border(1.5.dp, BrandCyan.copy(alpha = 0.55f), CircleShape)
-                                .padding(4.dp),
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.shardy_logo_circle),
-                                contentDescription = "لوگوی Shardy",
-                                modifier = Modifier.fillMaxSize()
+                            Icon(
+                                imageVector = Icons.Outlined.Forum,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = AppConfig.APP_BRAND_EN,
-                                style = MaterialTheme.typography.headlineMedium.copy(brush = BrandGradientDiagonal),
-                                maxLines = 1
+                                text = "گفتگو با شاردی",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = AppConfig.APP_TAGLINE_FA,
+                                text = "دستیار فارسی‌زبان، روان روی گوشی و آماده پاسخ‌گویی",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(
-                            onClick = onOpenTokenSetup,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Key,
-                                contentDescription = "توکن شخصی",
-                                tint = if (hasPersonalToken) StatusSuccess else BrandViolet,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = onOpenModels,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Memory,
-                                contentDescription = "مدیریت مدل‌ها",
-                                tint = BrandCyan,
-                                modifier = Modifier.size(20.dp)
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            text = if (isChatReady) "آفلاین آماده" else "آفلاین نیاز به دانلود",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = if (isChatReady) extended.statusSuccessText else extended.statusWarningText
+                        )
+                        StatusPill(
+                            text = if (hasPersonalToken) "آنلاین (شخصی)" else "آنلاین آماده",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.secondary
+                        )
+                        if (readyModulesCount > 0) {
+                            StatusPill(
+                                text = "${PersianFormat.number(readyModulesCount)} بسته فعال",
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        StatusPill(
-                            text = "${PersianFormat.number(readyModulesCount)} مدل آماده",
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            contentColor = if (readyModulesCount > 0) StatusSuccess else StatusWarning
+                        GradientActionButton(
+                            text = "شاردی آفلاین",
+                            icon = Icons.Outlined.CloudOff,
+                            onClick = onOpenChatOffline,
+                            modifier = Modifier.weight(1f)
                         )
-                        StatusPill(
-                            text = if (hasPersonalToken) "آنلاین (توکن شخصی)" else "آنلاین آماده",
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            contentColor = BrandViolet
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Box(
+                        FilledTonalButton(
+                            onClick = onOpenChatOnline,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(BrandGradientDiagonal)
-                                .clickable(onClick = if (isChatReady) onOpenChatOffline else onOpenChatOnline)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
                         ) {
+                            Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "گفتگوی سریع",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF04121F),
+                                text = "شاردی آنلاین",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -253,125 +321,116 @@ fun HomeScreen(
             }
         }
 
-        // 2. Concise Privacy Strip
+        // 3. ASYMMETRIC BENTO ROW 1: Tall Speech-to-Text Tile (1.28f) + Stacked Audio File & Smart Note (1f)
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, extended.cardBorder, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(216.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Outlined.Shield, contentDescription = null, tint = BrandTurquoise, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "بخش آفلاین هیچ داده‌ای بیرون نمی‌فرستد؛ بخش آنلاین فقط هنگام استفاده از چت آنلاین فعال است.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // 3. HERO CARD A: Shardy Chat (Offline + Online)
-        item {
-            ModernCard(highlightBorder = true, contentPadding = PaddingValues(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                // Tall Featured Voice Bento Tile
+                BentoSurfaceTile(
+                    modifier = Modifier
+                        .weight(1.28f)
+                        .fillMaxHeight(),
+                    cornerRadius = 28.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                    onClick = onOpenRecord
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        FeatureIconBadge(Icons.Outlined.Forum, BrandViolet)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("چت هوشمند شاردی", style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                            Text(
-                                "پاسخ جریانی فارسی، ورودی صوتی و خوانش با صدا",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            StatusPill(
+                                text = if (isAsrReady) "آماده" else "دانلود",
+                                containerColor = if (isAsrReady) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.16f),
+                                contentColor = if (isAsrReady) extended.statusSuccessText else extended.statusWarningText
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        ReadinessBadge(
-                            ready = isChatReady,
-                            readyText = "آفلاین آماده",
-                            notReadyText = "آنلاین آماده"
-                        )
-                    }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        GradientActionButton(
-                            text = "شاردی آفلاین",
-                            icon = Icons.Outlined.CloudOff,
-                            onClick = onOpenChatOffline,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = onOpenChatOnline,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f).height(52.dp)
-                        ) {
-                            Icon(Icons.Outlined.Language, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(19.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("شاردی آنلاین", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. HERO CARD B: Offline Persian Speech-to-Text with Visual Waveform Strip
-        item {
-            ModernCard(contentPadding = PaddingValues(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FeatureIconBadge(Icons.Outlined.GraphicEq, BrandTurquoise)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("تبدیل صدا به متن", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                "ضبط زنده و فایل صوتی فارسی با تایم‌استمپ",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "صدا به متن",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Text(
+                                text = "ضبط زنده فارسی با نقطه‌گذاری و زمان‌بندی",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        ReadinessBadge(ready = isAsrReady, readyText = "آماده", notReadyText = "دانلود")
-                    }
 
-                    // Decorative mini waveform bar ribbon giving signature visual identity
-                    HomeDecorativeWaveStrip()
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        GradientActionButton(
-                            text = "ضبط زنده",
-                            icon = Icons.Outlined.Mic,
-                            onClick = onOpenRecord,
-                            modifier = Modifier.weight(1f)
+                        StylizedWaveBars(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp),
+                            isDark = extended.isDark
                         )
-                        OutlinedButton(
-                            onClick = onOpenFile,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f).height(52.dp)
-                        ) {
-                            Icon(Icons.Outlined.AudioFile, contentDescription = null, tint = BrandCyan, modifier = Modifier.size(19.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("فایل صوتی", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
-                        }
                     }
+                }
+
+                // Stacked Pair Column: Smart Note + Audio File
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BentoCompactHorizontalTile(
+                        title = "یادداشت",
+                        subtitle = "صوتی و خلاصه",
+                        icon = Icons.Outlined.EditNote,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        onClick = onOpenSmartNote,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                    BentoCompactHorizontalTile(
+                        title = "فایل صوتی",
+                        subtitle = "تبدیل فایل به متن",
+                        icon = Icons.Outlined.AudioFile,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = onOpenFile,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
                 }
             }
         }
 
-        // 5. HERO CARD C: Floating Offline Voice-to-Text Icon
+        // 4. BENTO WIDE INTERACTIVE TILE: Floating Voice-to-Text Overlay
         item {
             FloatingVoiceToggleCard(
                 modelManager = modelManager,
@@ -381,161 +440,286 @@ fun HomeScreen(
             )
         }
 
-        // Section Header for Secondary Capabilities Grid
-        item {
-            Text(
-                text = "ابزارها و قابلیت‌های هوشمند",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-
-        // Grid Row 1: Offline Agents & Minecraft Skin Generator (equal width & height!)
+        // 5. ASYMMETRIC BENTO ROW 2: Wide Agents Tile (1.35f) + Featured Minecraft Skin Tile (1f)
         item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                HomeGridTile(
-                    title = "ایجنت آفلاین",
-                    subtitle = "۴ ایجنت مرحله‌به‌مرحله",
-                    icon = Icons.Outlined.AutoAwesome,
-                    accent = BrandViolet,
-                    ready = isChatReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "نیاز به مدل",
-                    onClick = onOpenAgent,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeGridTile(
-                    title = "اسکین ماینکرفت",
-                    subtitle = "ساخت PNG ۶۴×۶۴",
-                    icon = Icons.Outlined.GridView,
-                    accent = AccentEmerald,
-                    ready = true,
-                    readyLabel = "آفلاین",
-                    notReadyLabel = "",
-                    onClick = onOpenMinecraftSkin,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                BentoSurfaceTile(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .fillMaxHeight(),
+                    cornerRadius = 26.dp,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (extended.isDark) 0.55f else 0.72f),
+                    borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.38f),
+                    onClick = onOpenAgent
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.75f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            StatusPill(
+                                text = "۴ ایجنت",
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                                contentColor = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "ایجنت آفلاین",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "یادداشت، متن، فایل و گزارش روزانه مرحله‌به‌مرحله",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.86f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                BentoSurfaceTile(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    cornerRadius = 26.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    borderColor = AccentEmerald.copy(alpha = 0.42f),
+                    onClick = onOpenMinecraftSkin
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AccentEmerald.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.GridView,
+                                    contentDescription = null,
+                                    tint = extended.statusSuccessText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            StatusPill(
+                                text = "۶۴×۶۴",
+                                containerColor = AccentEmerald.copy(alpha = 0.16f),
+                                contentColor = extended.statusSuccessText
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "اسکین ماینکرفت",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "توصیف و خروجی PNG",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Grid Row 2: Translate & Smart Voice Note
+        // 6. ASYMMETRIC BENTO ROW 3: Translation (1f) + Summarize & Subtitles Split (1.35f)
         item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                HomeGridTile(
-                    title = "ترجمه آفلاین",
-                    subtitle = "متن، صدا و عکس",
-                    icon = Icons.Outlined.Translate,
-                    accent = AccentSky,
-                    ready = isChatReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "نیاز به مدل",
-                    onClick = onOpenTranslate,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeGridTile(
-                    title = "یادداشت هوشمند",
-                    subtitle = "صدا با عنوان و خلاصه",
-                    icon = Icons.Outlined.EditNote,
-                    accent = BrandTurquoise,
-                    ready = isAsrReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "نیاز به صدا",
-                    onClick = onOpenSmartNote,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                BentoSurfaceTile(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    cornerRadius = 24.dp,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (extended.isDark) 0.45f else 0.65f),
+                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+                    onClick = onOpenTranslate
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.8f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Translate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "ترجمه آفلاین",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "فارسی و انگلیسی از متن، صدا و عکس",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BentoCompactHorizontalTile(
+                        title = "خلاصه و اصلاح متن",
+                        subtitle = "خلاصه کوتاه، مفصل و ویرایش‌شده",
+                        icon = Icons.Outlined.AutoFixHigh,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        iconBg = AccentAmber.copy(alpha = 0.16f),
+                        iconTint = extended.statusWarningText,
+                        onClick = onOpenTextTools,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                    BentoCompactHorizontalTile(
+                        title = "زیرنویس ویدیو",
+                        subtitle = "تبدیل آفلاین و خروجی SRT",
+                        icon = Icons.Outlined.Subtitles,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        iconBg = BrandMagenta.copy(alpha = 0.16f),
+                        iconTint = if (extended.isDark) BrandMagenta else MaterialTheme.colorScheme.tertiary,
+                        onClick = onOpenSubtitle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
             }
         }
 
-        // Grid Row 3: Video Subtitles & Photo OCR
+        // 7. BENTO DOCK ROW 4: 3-Column Utility Strip (OCR, TTS, Semantic Search)
         item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HomeGridTile(
-                    title = "زیرنویس ویدیو",
-                    subtitle = "خروجی فایل SRT",
-                    icon = Icons.Outlined.Subtitles,
-                    accent = AccentIndigo,
-                    ready = isAsrReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "نیاز به صدا",
-                    onClick = onOpenSubtitle,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeGridTile(
+                BentoMiniDockTile(
                     title = "عکس به متن",
-                    subtitle = "OCR فارسی و انگلیسی",
+                    badge = if (isOcrReady) "آماده" else "دانلود",
+                    badgeColor = if (isOcrReady) extended.statusSuccessText else extended.statusWarningText,
                     icon = Icons.Outlined.DocumentScanner,
-                    accent = AccentAmber,
-                    ready = isOcrReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "۴٫۳ مگ",
+                    iconTint = MaterialTheme.colorScheme.primary,
                     onClick = onOpenOcr,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
-            }
-        }
-
-        // Grid Row 4: Text Summary/Polish & Persian TTS
-        item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-            ) {
-                HomeGridTile(
-                    title = "خلاصه و اصلاح",
-                    subtitle = "سه خروجی مجزا",
-                    icon = Icons.Outlined.AutoFixHigh,
-                    accent = AccentPink,
-                    ready = isChatReady,
-                    readyLabel = "آماده",
-                    notReadyLabel = "نیاز به مدل",
-                    onClick = onOpenTextTools,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                HomeGridTile(
+                BentoMiniDockTile(
                     title = "متن به صدا",
-                    subtitle = "خواندن فارسی + سرعت",
+                    badge = "آماده",
+                    badgeColor = extended.statusSuccessText,
                     icon = Icons.Outlined.RecordVoiceOver,
-                    accent = AccentTeal,
-                    ready = true,
-                    readyLabel = "آماده",
-                    notReadyLabel = "",
+                    iconTint = MaterialTheme.colorScheme.secondary,
                     onClick = onOpenTts,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+                BentoMiniDockTile(
+                    title = "جستجو معنایی",
+                    badge = if (isEmbReady) "پیشرفته" else "آماده",
+                    badgeColor = MaterialTheme.colorScheme.tertiary,
+                    icon = Icons.Outlined.ManageSearch,
+                    iconTint = MaterialTheme.colorScheme.tertiary,
+                    onClick = onOpenSemanticSearch,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
 
-        // Compact Full-Width Semantic Search Row
+        // 8. Quiet Privacy Footer Strip
         item {
-            ModernCard(onClick = onOpenSemanticSearch, contentPadding = PaddingValues(15.dp)) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, extended.cardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FeatureIconBadge(Icons.Outlined.ManageSearch, AccentPurple)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("جستجوی معنایی در تاریخچه", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text(
-                            "یافتن صداها، چت‌ها، یادداشت‌ها و عکس‌ها بر اساس معنی",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    ReadinessBadge(ready = isEmbReady, readyText = "عمیق", notReadyText = "آماده")
+                    Icon(
+                        imageVector = Icons.Outlined.Shield,
+                        contentDescription = null,
+                        tint = extended.statusSuccessText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "بخش آفلاین شاردی هیچ داده‌ای از گوشی خارج نمی‌کند و در حالت هواپیما کامل کار می‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -543,98 +727,161 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeDecorativeWaveStrip() {
-    val heights = floatArrayOf(0.24f, 0.48f, 0.78f, 0.42f, 0.92f, 0.58f, 0.34f, 0.84f, 0.64f, 0.40f, 0.74f, 0.50f, 0.88f, 0.38f, 0.62f, 0.28f, 0.52f, 0.76f, 0.44f, 0.26f)
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(26.dp)
+private fun BentoSurfaceTile(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    containerColor: Color,
+    borderColor: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .expressiveClickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
-        val gap = 4.dp.toPx()
-        val barW = ((size.width - gap * (heights.size - 1)) / heights.size).coerceAtLeast(3.dp.toPx())
-        val cy = size.height / 2f
-        val brush = Brush.horizontalGradient(listOf(BrandTurquoise, BrandCyan, BrandViolet))
-        heights.forEachIndexed { i, frac ->
-            val bh = (size.height * frac).coerceAtLeast(barW)
-            drawRoundRect(
-                brush = brush,
-                topLeft = Offset(i * (barW + gap), cy - bh / 2f),
-                size = Size(barW, bh),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-            )
+        Box(modifier = Modifier.padding(14.dp)) {
+            content()
         }
     }
 }
 
 @Composable
-private fun FeatureIconBadge(icon: ImageVector, color: Color) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(color.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(23.dp))
-    }
-}
-
-@Composable
-private fun ReadinessBadge(ready: Boolean, readyText: String, notReadyText: String) {
-    StatusPill(
-        text = if (ready) readyText else notReadyText,
-        containerColor = if (ready) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.16f),
-        contentColor = if (ready) StatusSuccess else StatusWarning
-    )
-}
-
-@Composable
-private fun HomeGridTile(
+private fun BentoCompactHorizontalTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    accent: Color,
-    ready: Boolean,
-    readyLabel: String,
-    notReadyLabel: String,
+    containerColor: Color,
+    iconBg: Color,
+    iconTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ModernCard(
-        modifier = modifier,
-        onClick = onClick,
-        contentPadding = PaddingValues(14.dp)
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .expressiveClickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, extended.cardBorder)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
             ) {
-                FeatureIconBadge(icon, accent)
-                Spacer(modifier = Modifier.width(6.dp))
-                ReadinessBadge(ready, readyLabel, notReadyLabel)
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BentoMiniDockTile(
+    title: String,
+    badge: String,
+    badgeColor: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .expressiveClickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, extended.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(iconTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(21.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            StatusPill(
+                text = badge,
+                containerColor = badgeColor.copy(alpha = 0.14f),
+                contentColor = badgeColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun StylizedWaveBars(
+    modifier: Modifier = Modifier,
+    isDark: Boolean
+) {
+    val heights = listOf(0.32f, 0.65f, 0.92f, 0.54f, 0.84f, 1.0f, 0.48f, 0.78f, 0.62f, 0.90f, 0.44f, 0.70f, 0.36f)
+    Canvas(modifier = modifier) {
+        val gap = 4.dp.toPx()
+        val barWidth = ((size.width - gap * (heights.size - 1)) / heights.size).coerceAtLeast(3.dp.toPx())
+        val centerY = size.height / 2f
+        val brush = Brush.horizontalGradient(
+            if (isDark) listOf(BrandCyan, BrandBlue, BrandViolet)
+            else listOf(Color(0xFF0E7490), BrandBlue, Color(0xFF7E22CE))
+        )
+        heights.forEachIndexed { idx, factor ->
+            val h = (size.height * factor).coerceAtLeast(4.dp.toPx())
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(idx * (barWidth + gap), centerY - h / 2f),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
         }
     }
 }

@@ -1,17 +1,23 @@
 package com.offlineai.app.ui.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -22,6 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -53,6 +64,9 @@ import com.offlineai.app.ui.screens.token.TokenSetupScreen
 import com.offlineai.app.ui.screens.translate.TranslateScreen
 import com.offlineai.app.ui.screens.tts.TtsScreen
 import com.offlineai.app.ui.theme.LocalExtendedColors
+import com.offlineai.app.ui.theme.ShardyAuroraBackdrop
+import com.offlineai.app.ui.theme.ShardySprings
+import com.offlineai.app.ui.theme.rememberReduceMotion
 import com.offlineai.app.widget.ShardyWidgetHelper
 import kotlinx.coroutines.launch
 
@@ -64,10 +78,14 @@ fun OfflineAiRoot(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val reduceMotion = rememberReduceMotion()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = MainBottomTabs.any { it.routePattern == currentRoute }
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val showBottomBar = MainBottomTabs.any { it.routePattern == currentRoute } && !isImeVisible
 
     // Handle Home Screen Widget deep-link launches
     val pendingDeepLink by container.pendingDeepLinkRoute.collectAsState()
@@ -88,6 +106,7 @@ fun OfflineAiRoot(
     }
 
     val navigateToTab: (String) -> Unit = { route ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -114,71 +133,85 @@ fun OfflineAiRoot(
         navigateToTab(NavRoutes.AGENT)
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
-            )
-        },
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 4.dp
-                ) {
-                    MainBottomTabs.forEach { tab ->
-                        val selected = currentRoute == tab.routePattern
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateToTab(tab.navigateRoute) },
-                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.labelFa) },
-                            label = {
-                                Text(
-                                    text = tab.labelFa,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    softWrap = false
+    ShardyAuroraBackdrop {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = 16.dp, start = 14.dp, end = 14.dp)
+                ) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            },
+            bottomBar = {
+                if (showBottomBar) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 2.dp
+                    ) {
+                        MainBottomTabs.forEach { tab ->
+                            val selected = currentRoute == tab.routePattern
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateToTab(tab.navigateRoute) },
+                                icon = { Icon(imageVector = tab.icon, contentDescription = tab.labelFa) },
+                                label = {
+                                    Text(
+                                        text = tab.labelFa,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    unselectedIconColor = LocalExtendedColors.current.textMuted,
+                                    unselectedTextColor = LocalExtendedColors.current.textMuted
                                 )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                unselectedIconColor = LocalExtendedColors.current.textMuted,
-                                unselectedTextColor = LocalExtendedColors.current.textMuted
                             )
-                        )
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = NavRoutes.HOME,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            enterTransition = {
-                fadeIn(animationSpec = tween(210)) + slideIntoContainer(
-                    towards = AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(230),
-                    initialOffset = { it / 12 }
-                )
-            },
-            exitTransition = { fadeOut(animationSpec = tween(170)) },
-            popEnterTransition = {
-                fadeIn(animationSpec = tween(210)) + slideIntoContainer(
-                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(230),
-                    initialOffset = { it / 12 }
-                )
-            },
-            popExitTransition = { fadeOut(animationSpec = tween(170)) }
-        ) {
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = NavRoutes.HOME,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding(),
+                enterTransition = {
+                    fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.End,
+                        animationSpec = ShardySprings.spatialSlow(reduceMotion),
+                        initialOffset = { it / 14 }
+                    )
+                },
+                exitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) },
+                popEnterTransition = {
+                    fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
+                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                        animationSpec = ShardySprings.spatialSlow(reduceMotion),
+                        initialOffset = { it / 14 }
+                    )
+                },
+                popExitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) }
+            ) {
             composable(NavRoutes.HOME) {
                 HomeScreen(
                     modelManager = container.modelManager,
@@ -479,6 +512,7 @@ fun OfflineAiRoot(
                     onSendToAgent = sendTextToAgent,
                     onShowMessage = showMessage
                 )
+            }
             }
         }
     }

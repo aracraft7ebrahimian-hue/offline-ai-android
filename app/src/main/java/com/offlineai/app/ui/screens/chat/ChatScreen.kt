@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,14 +63,16 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -134,9 +138,13 @@ import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.RecordCrimson
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
+import com.offlineai.app.ui.theme.ShardySprings
 import com.offlineai.app.ui.theme.StatusError
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
+import com.offlineai.app.ui.theme.expressiveClickable
+import com.offlineai.app.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -260,7 +268,8 @@ fun ChatScreen(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size, uiState.streamingText.length) {
+    val imeBottomPx = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    LaunchedEffect(messages.size, uiState.streamingText.length, imeBottomPx > 0) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
@@ -459,19 +468,23 @@ fun ChatScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = {
                                     vm.clearError()
                                     if (uiState.chatMode == ChatMode.OFFLINE) vm.preloadOfflineModelIfReady()
                                 },
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text("تلاش مجدد")
+                                Text("تلاش مجدد", maxLines = 1, softWrap = false)
                             }
                             if (uiState.chatMode == ChatMode.ONLINE) {
-                                TextButton(onClick = onOpenTokenSetup) { Text("بررسی توکن") }
+                                OutlinedButton(onClick = onOpenTokenSetup, shape = RoundedCornerShape(12.dp)) {
+                                    Text("تنظیم توکن", maxLines = 1, softWrap = false)
+                                }
                             } else {
-                                TextButton(onClick = onOpenModels) { Text("صفحه مدل‌ها") }
+                                OutlinedButton(onClick = onOpenModels, shape = RoundedCornerShape(12.dp)) {
+                                    Text("صفحه مدل‌ها", maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -479,32 +492,31 @@ fun ChatScreen(
             }
         }
 
-        // Loading Indicator
+        // Shape-Morphing Loading Indicator (DESIGN.md: never circular spinner)
         AnimatedVisibility(visible = uiState.engineState == ChatEngineState.LOADING_MODEL) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp)
+                ShardyMorphLoadingIndicator(
+                    size = 20.dp,
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "در حال آماده‌سازی شاردی آفلاین در حافظه گوشی...",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
 
-        // Messages Area or Persian Starter Prompts
+        // Messages Area or Onboarding Persian Empty State (3-5 tappable real-task prompts)
         if (messages.isEmpty()) {
             LazyColumn(
                 modifier = Modifier
@@ -522,26 +534,26 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.shardy_logo),
+                            painter = painterResource(R.drawable.shardy_logo_circle),
                             contentDescription = "لوگوی Shardy",
                             modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .size(68.dp)
+                                .clip(CircleShape)
                         )
                         Text(
                             text = if (uiState.chatMode == ChatMode.OFFLINE) {
-                                "شاردی آفلاین آماده گفتگوست"
+                                "سلام! من شاردی آفلاین هستم"
                             } else {
-                                "شاردی آنلاین آماده گفتگوست"
+                                "سلام! من شاردی آنلاین هستم"
                             },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = if (uiState.chatMode == ChatMode.OFFLINE) {
-                                "تمام پیام‌ها فقط روی خود گوشی پردازش می‌شوند و با خروج از چت رم گوشی خودکار آزاد می‌شود."
+                                "دستیار فارسی‌زبان روی خود گوشی — بدون اینترنت و با آزادسازی خودکار رم."
                             } else {
-                                "گفتگوی آنلاین با توکن اختصاصی شما؛ هر زمان خواستید با یک لمس به شاردی آفلاین برگردید."
+                                "پاسخ‌گویی سریع آنلاین با امکان جابه‌جایی آنی به حالت آفلاین در بالای صفحه."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -687,10 +699,24 @@ fun ChatScreen(
                     modifier = Modifier.weight(1f)
                 )
                 if (uiState.isVoiceListening) {
-                    TextButton(onClick = { vm.stopVoiceInput(commitToField = true) }) {
-                        Text("پایان ضبط", color = RecordCrimson)
+                    OutlinedButton(
+                        onClick = { vm.stopVoiceInput(commitToField = true) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("پایان ضبط", color = RecordCrimson, maxLines = 1, softWrap = false)
                     }
                 }
+            }
+        }
+
+        // Dynamic context-refreshed follow-up chips (DESIGN.md)
+        val contextualSuggestions = remember(messages.lastOrNull()?.id, messages.lastOrNull()?.content) {
+            val last = messages.lastOrNull()?.content.orEmpty()
+            when {
+                messages.isEmpty() -> listOf("خلاصه ۳ نکته‌ای", "نوشتن ایمیل رسمی", "ترجمه فارسی به انگلیسی")
+                last.contains("کد") || last.contains("برنامه") -> listOf("توضیح ساده‌تر", "مثال کوتاه‌تر بده", "تست بنویس")
+                last.length > 260 -> listOf("کوتاه‌ترش کن", "تبدیل به چک‌لیست", "به انگلیسی ترجمه کن")
+                else -> listOf("مثال عملی بده", "رسمی‌تر بنویس", "ادامه و جزئیات بیشتر")
             }
         }
 
@@ -700,6 +726,14 @@ fun ChatScreen(
             isGenerating = uiState.engineState == ChatEngineState.GENERATING,
             isVoiceListening = uiState.isVoiceListening,
             isVoiceFinalizing = uiState.isVoiceFinalizing,
+            suggestedFollowUps = contextualSuggestions,
+            onSuggestionClick = { chipText ->
+                if (messages.isEmpty()) {
+                    vm.onInputChanged("$chipText:\n")
+                } else {
+                    triggerSend(chipText)
+                }
+            },
             onInputChange = { vm.onInputChanged(it) },
             onMicClick = {
                 val hasPermission = ContextCompat.checkSelfPermission(
@@ -1240,10 +1274,9 @@ private fun ChatBubbleItem(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (displayContent.isEmpty() && isStreaming) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp)
+                        ShardyMorphLoadingIndicator(
+                            size = 18.dp,
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
@@ -1257,7 +1290,7 @@ private fun ChatBubbleItem(
                         text = if (isStreaming) "$displayContent ▍" else displayContent,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = outputFontSizeSp.sp,
-                            lineHeight = (outputFontSizeSp * 1.65f).sp
+                            lineHeight = (outputFontSizeSp * 1.55f).sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1272,10 +1305,12 @@ private fun ChatBubbleItem(
 
                     if (!isStreaming && displayContent.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (isUser && isLastUserMessage && !isBusy) {
-                                SmallBubbleIcon(Icons.Outlined.Edit, "ویرایش پیام", MaterialTheme.colorScheme.primary, onEditUserMessage)
-                            }
-                            if (!isUser) {
+                            if (isUser) {
+                                SmallBubbleIcon(Icons.Outlined.ContentCopy, "کپی پیام", extended.textMuted, onCopy)
+                                if (isLastUserMessage && !isBusy) {
+                                    SmallBubbleIcon(Icons.Outlined.Edit, "ویرایش پیام", MaterialTheme.colorScheme.primary, onEditUserMessage)
+                                }
+                            } else {
                                 SmallBubbleIcon(
                                     icon = if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                                     contentDescription = if (isSpeaking) "توقف خواندن" else "خواندن پاسخ",
@@ -1284,7 +1319,7 @@ private fun ChatBubbleItem(
                                 )
                                 SmallBubbleIcon(Icons.Outlined.ContentCopy, "کپی", extended.textMuted, onCopy)
                                 SmallBubbleIcon(Icons.Outlined.Share, "اشتراک‌گذاری", extended.textMuted, onShare)
-                                if (isLastAssistantMessage && !isBusy) {
+                                if (!isBusy) {
                                     SmallBubbleIcon(Icons.Outlined.Refresh, "تولید دوباره", BrandViolet, onRegenerate)
                                 }
                             }
@@ -1303,8 +1338,8 @@ private fun SmallBubbleIcon(
     tint: Color,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
-        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(17.dp))
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -1314,90 +1349,130 @@ private fun ChatComposerBar(
     isGenerating: Boolean,
     isVoiceListening: Boolean,
     isVoiceFinalizing: Boolean,
+    suggestedFollowUps: List<String> = emptyList(),
+    onSuggestionClick: (String) -> Unit = {},
     onInputChange: (String) -> Unit,
     onMicClick: () -> Unit,
     onSendClick: () -> Unit,
     onStopClick: () -> Unit
 ) {
     val extended = LocalExtendedColors.current
+    val reduceMotion = rememberReduceMotion()
+    // Material 3 Expressive shape-morphing send -> stop button (circle <-> rounded square)
+    val actionCorner by animateDpAsState(
+        targetValue = if (isGenerating) 14.dp else 24.dp,
+        animationSpec = ShardySprings.spatialFast(reduceMotion),
+        label = "send_stop_morph"
+    )
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 4.dp,
         shadowElevation = 8.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (isVoiceListening) RecordCrimson.copy(alpha = 0.2f) else extended.surfaceElevated)
-                    .border(1.dp, if (isVoiceListening) RecordCrimson else extended.cardBorder, CircleShape)
-                    .clickable(enabled = !isGenerating && !isVoiceFinalizing, onClick = onMicClick),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (isVoiceFinalizing) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (isVoiceListening) RecordCrimson.copy(alpha = 0.2f) else extended.surfaceElevated)
+                        .border(1.dp, if (isVoiceListening) RecordCrimson else extended.cardBorder, CircleShape)
+                        .expressiveClickable(enabled = !isGenerating && !isVoiceFinalizing, onClick = onMicClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isVoiceFinalizing) {
+                        ShardyMorphLoadingIndicator(size = 22.dp, color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        Icon(
+                            imageVector = if (isVoiceListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                            contentDescription = if (isVoiceListening) "توقف ضبط" else "ورودی صوتی آفلاین",
+                            tint = if (isVoiceListening) RecordCrimson else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = onInputChange,
+                    placeholder = { Text("پیام خود را بنویسید یا با میکروفون بگویید...") },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = extended.cardBorder,
+                        focusedContainerColor = extended.surfaceElevated,
+                        unfocusedContainerColor = extended.surfaceElevated
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                val canSend = inputText.isNotBlank() && !isVoiceFinalizing
+                val actionShape = RoundedCornerShape(actionCorner)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(actionShape)
+                        .background(
+                            when {
+                                isGenerating -> Brush.horizontalGradient(listOf(RecordCrimson, RecordCrimson))
+                                canSend -> BrandGradientHorizontal
+                                else -> Brush.horizontalGradient(listOf(extended.surfaceHighlight, extended.surfaceHighlight))
+                            }
+                        )
+                        .expressiveClickable(
+                            enabled = isGenerating || canSend,
+                            onClick = if (isGenerating) onStopClick else onSendClick
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        imageVector = if (isVoiceListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                        contentDescription = if (isVoiceListening) "توقف ضبط" else "ورودی صوتی آفلاین",
-                        tint = if (isVoiceListening) RecordCrimson else MaterialTheme.colorScheme.primary,
+                        imageVector = if (isGenerating) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.Send,
+                        contentDescription = if (isGenerating) "توقف پاسخ" else "ارسال پیام",
+                        tint = when {
+                            isGenerating -> Color.White
+                            canSend -> Color(0xFF04131D)
+                            else -> extended.textMuted
+                        },
                         modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = onInputChange,
-                placeholder = { Text("پیام خود را بنویسید یا با میکروفون بگویید...") },
-                maxLines = 4,
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = extended.cardBorder,
-                    focusedContainerColor = extended.surfaceElevated,
-                    unfocusedContainerColor = extended.surfaceElevated
-                ),
-                modifier = Modifier.weight(1f)
-            )
-
-            if (isGenerating) {
-                Box(
+            // Context-refreshed pill suggestion chips under the input (DESIGN.md)
+            if (suggestedFollowUps.isNotEmpty() && !isGenerating) {
+                LazyRow(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(RecordCrimson)
-                        .clickable(onClick = onStopClick),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Outlined.Stop, contentDescription = "توقف پاسخ", tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-            } else {
-                val canSend = inputText.isNotBlank() && !isVoiceFinalizing
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (canSend) BrandGradientHorizontal
-                            else Brush.horizontalGradient(listOf(extended.surfaceHighlight, extended.surfaceHighlight))
-                        )
-                        .clickable(enabled = canSend, onClick = onSendClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "ارسال پیام",
-                        tint = if (canSend) Color(0xFF04131D) else extended.textMuted,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    items(suggestedFollowUps) { suggestion ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, extended.cardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .expressiveClickable { onSuggestionClick(suggestion) }
+                        ) {
+                            Text(
+                                text = suggestion,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

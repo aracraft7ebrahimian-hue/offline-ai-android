@@ -8,14 +8,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -45,7 +39,6 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +51,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
+import com.offlineai.app.ui.theme.ShardySprings
+import com.offlineai.app.ui.theme.rememberReduceMotion
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -381,21 +378,33 @@ private fun RecordMainButton(
 ) {
     val isRecording = phase == RecordPhase.RECORDING
     val isBusy = phase == RecordPhase.PREPARING_MODEL || phase == RecordPhase.FINALIZING
+    val reduceMotion = rememberReduceMotion()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "record_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
+    var pulseExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(isRecording, reduceMotion) {
+        if (!isRecording || reduceMotion) {
+            pulseExpanded = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            pulseExpanded = !pulseExpanded
+            delay(650L)
+        }
+    }
+    val pulseScale by animateFloatAsState(
+        targetValue = if (pulseExpanded) 1.24f else 1.0f,
+        animationSpec = ShardySprings.spatialSlow(reduceMotion),
         label = "pulse_scale"
     )
     val buttonScale by animateFloatAsState(
         targetValue = if (isRecording) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 300f),
+        animationSpec = ShardySprings.spatialDefault(reduceMotion),
         label = "btn_scale"
+    )
+    val buttonCorner by animateDpAsState(
+        targetValue = if (isRecording) 28.dp else 52.dp,
+        animationSpec = ShardySprings.spatialDefault(reduceMotion),
+        label = "record_shape_morph"
     )
 
     Box(
@@ -452,16 +461,15 @@ private fun RecordMainButton(
             modifier = Modifier
                 .size(104.dp)
                 .scale(buttonScale)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(buttonCorner))
                 .background(innerBrush)
                 .clickable(enabled = enabled && !isBusy, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
             if (isBusy) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(34.dp)
+                ShardyMorphLoadingIndicator(
+                    size = 36.dp,
+                    color = Color.White
                 )
             } else {
                 Icon(
