@@ -104,10 +104,14 @@ class SecureTokenStore(
     companion object {
         private const val KEY_TOKEN_ENC = "enc_shardy_token"
         private const val KEY_ENDPOINT_ENC = "enc_shardy_endpoint"
+        private const val KEY_ONLINE_STT_API_KEY_ENC = "enc_shardy_online_stt_key"
     }
 
     private val _hasToken = MutableStateFlow(readTokenInternal() != null)
     val hasTokenFlow: StateFlow<Boolean> = _hasToken.asStateFlow()
+
+    private val _hasOnlineSttKey = MutableStateFlow(readOnlineSttKeyInternal() != null)
+    val hasOnlineSttKeyFlow: StateFlow<Boolean> = _hasOnlineSttKey.asStateFlow()
 
     fun hasToken(): Boolean = readTokenInternal() != null
 
@@ -149,8 +153,31 @@ class SecureTokenStore(
         _hasToken.value = false
     }
 
+    // --- Personal Online Speech-to-Text API Key (Gemini / OpenAI-Compatible) ---
+
+    fun hasOnlineSttKey(): Boolean = readOnlineSttKeyInternal() != null
+
+    fun saveOnlineSttKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        require(trimmed.isNotEmpty()) { "کلید API نمی‌تواند خالی باشد." }
+        storage.putString(KEY_ONLINE_STT_API_KEY_ENC, cipher.encrypt(trimmed))
+        _hasOnlineSttKey.value = true
+    }
+
+    fun getOnlineSttKey(): String? = readOnlineSttKeyInternal()
+
+    fun clearOnlineSttKey() {
+        storage.remove(KEY_ONLINE_STT_API_KEY_ENC)
+        _hasOnlineSttKey.value = false
+    }
+
     private fun readTokenInternal(): String? {
         val enc = storage.getString(KEY_TOKEN_ENC) ?: return null
+        return cipher.decrypt(enc)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun readOnlineSttKeyInternal(): String? {
+        val enc = storage.getString(KEY_ONLINE_STT_API_KEY_ENC) ?: return null
         return cipher.decrypt(enc)?.takeIf { it.isNotBlank() }
     }
 }

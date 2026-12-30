@@ -29,6 +29,7 @@ object NavRoutes {
     const val MINECRAFT_SKIN = "minecraft_skin"
     const val VOICE_LEXICON = "voice_lexicon"
     const val MODELS = "models"
+    const val MONITOR = "monitor"
     const val TOKEN_SETUP = "token_setup"
     const val ABOUT = "about"
     const val RESULT = "result/{id}"
@@ -46,9 +47,18 @@ data class BottomTab(
     val navigateRoute: String,
     val labelFa: String,
     val icon: ImageVector
-)
+) {
+    fun localizedLabel(strings: com.offlineai.app.core.i18n.ShardyStrings): String = when (routePattern) {
+        NavRoutes.HOME -> strings.navHome
+        NavRoutes.CHAT -> strings.navChat
+        NavRoutes.AGENT -> strings.navAgent
+        NavRoutes.HISTORY -> strings.navHistory
+        NavRoutes.SETTINGS -> strings.navSettings
+        else -> labelFa
+    }
+}
 
-/** Exact 5 bottom navigation tabs requested for Shardy v3.0. */
+/** Exact 5 bottom navigation tabs for Shardy. */
 val MainBottomTabs = listOf(
     BottomTab(NavRoutes.HOME, NavRoutes.HOME, "خانه", Icons.Outlined.Home),
     BottomTab(NavRoutes.CHAT, NavRoutes.CHAT_TAB_ROUTE, "چت", Icons.Outlined.Forum),

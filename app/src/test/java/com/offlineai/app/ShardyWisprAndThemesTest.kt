@@ -297,9 +297,9 @@ class ShardyWisprAndThemesTest {
 
     @Test
     fun allSixColorPalettesExistRoundTripAndMeetWcagContrast() {
-        assertEquals(6, ShardyColorPalette.entries.size)
-        val expectedTitles = setOf("فیروزه‌ای", "بنفش", "طلایی", "سبز", "صورتی", "مشکی خالص")
-        assertEquals(expectedTitles, ShardyColorPalette.entries.map { it.titleFa }.toSet())
+        assertTrue("Expected at least 12 accent palettes in v5.0", ShardyColorPalette.entries.size >= 12)
+        val coreExpected = setOf("فیروزه‌ای", "بنفش", "طلایی", "سبز", "صورتی", "مشکی خالص")
+        assertTrue(ShardyColorPalette.entries.map { it.titleFa }.toSet().containsAll(coreExpected))
         assertEquals(0xFF000000L, ShardyColorPalette.PURE_BLACK.darkBgArgb)
         assertTrue(ShardyColorPalette.PURE_BLACK.isPureBlackDark)
 

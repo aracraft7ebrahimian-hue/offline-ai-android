@@ -83,21 +83,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class TranslationLang(val labelFa: String) {
-    PERSIAN("فارسی"),
-    ENGLISH("انگلیسی")
+enum class TranslationLang(val labelFa: String, val nativeName: String) {
+    PERSIAN("فارسی", "فارسی"),
+    ENGLISH("English", "English"),
+    ARABIC("العربية", "العربية")
 }
 
 fun detectPersianOrEnglish(text: String): TranslationLang {
-    var faCount = 0
+    var rtlCount = 0
     var enCount = 0
+    var faSpecific = 0
+    var arSpecific = 0
     for (ch in text) {
         when {
-            ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' -> faCount++
+            ch in "پچژگک" || ch == '\u06CC' -> { rtlCount++; faSpecific++ }
+            ch in "ةىئؤإأك" || ch == '\u064A' -> { rtlCount++; arSpecific++ }
+            ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' -> rtlCount++
             ch in 'a'..'z' || ch in 'A'..'Z' -> enCount++
         }
     }
-    return if (faCount >= enCount) TranslationLang.PERSIAN else TranslationLang.ENGLISH
+    if (enCount > rtlCount) return TranslationLang.ENGLISH
+    return if (arSpecific > faSpecific) TranslationLang.ARABIC else TranslationLang.PERSIAN
 }
 
 @Composable
@@ -240,13 +246,13 @@ fun TranslateScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
             title = "ترجمه آفلاین",
-            subtitle = "ترجمه روان فارسی و انگلیسی بدون اینترنت",
+            subtitle = "ترجمه بین فارسی، English و العربية بدون اینترنت",
             onBack = onBack
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 110.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!isChatCoreReady) {
@@ -255,7 +261,7 @@ fun TranslateScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("برای ترجمه آفلاین، هسته چت آفلاین شاردی لازم است", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "پس از یک‌بار دانلود از صفحه مدل‌ها، ترجمه فارسی و انگلیسی کاملاً بدون اینترنت انجام می‌شود.",
+                                text = "پس از یک‌بار دانلود از صفحه مدل‌ها، ترجمه بین فارسی، انگلیسی و عربی بدون اینترنت انجام می‌شود.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -269,54 +275,82 @@ fun TranslateScreen(
                 }
             }
 
-            // Language Switcher Card
+            // 3-Language Switcher Card (فارسی / English / العربية)
             item {
                 ModernCard(contentPadding = PaddingValues(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("زبان مبدأ", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
-                            Text(
-                                text = if (autoDetect) "${sourceLang.labelFa} (خودکار)" else sourceLang.labelFa,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                autoDetect = false
-                                val tmp = sourceLang
-                                sourceLang = targetLang
-                                targetLang = tmp
-                                if (outputText.isNotBlank()) {
-                                    val prevOut = outputText
-                                    outputText = ""
-                                    inputText = prevOut
-                                }
-                            },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SwapHoriz,
-                                contentDescription = "جابه‌جایی زبان‌ها",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("زبان مبدأ", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
+                                Text(
+                                    text = if (autoDetect) "${sourceLang.nativeName} (خودکار)" else sourceLang.nativeName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    autoDetect = false
+                                    val tmp = sourceLang
+                                    sourceLang = targetLang
+                                    targetLang = tmp
+                                    if (outputText.isNotBlank()) {
+                                        val prevOut = outputText
+                                        outputText = ""
+                                        inputText = prevOut
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapHoriz,
+                                    contentDescription = "جابه‌جایی زبان‌ها",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("زبان مقصد", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
+                                Text(
+                                    text = targetLang.nativeName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = BrandViolet
+                                )
+                            }
                         }
 
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("زبان مقصد", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
-                            Text(
-                                text = targetLang.labelFa,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = BrandViolet
-                            )
+                        // Explicit Target Language Selector Chips (native names)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TranslationLang.entries.forEach { lang ->
+                                val selected = targetLang == lang
+                                OutlinedButton(
+                                    onClick = {
+                                        targetLang = lang
+                                        if (sourceLang == lang) {
+                                            sourceLang = TranslationLang.entries.first { it != lang }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = if (selected) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(lang.nativeName, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }
@@ -378,10 +412,12 @@ fun TranslateScreen(
                                 if (autoDetect && txt.isNotBlank()) {
                                     val det = detectPersianOrEnglish(txt)
                                     sourceLang = det
-                                    targetLang = if (det == TranslationLang.PERSIAN) TranslationLang.ENGLISH else TranslationLang.PERSIAN
+                                    if (targetLang == det) {
+                                        targetLang = if (det == TranslationLang.PERSIAN) TranslationLang.ENGLISH else TranslationLang.PERSIAN
+                                    }
                                 }
                             },
-                            placeholder = { Text("متن فارسی یا انگلیسی را بنویسید، با صدا بگویید یا از عکس بگیرید...") },
+                            placeholder = { Text("متن فارسی، English یا العربية را بنویسید، با صدا بگویید یا از عکس بگیرید...") },
                             minLines = 3,
                             maxLines = 8,
                             shape = RoundedCornerShape(16.dp),
@@ -408,7 +444,7 @@ fun TranslateScreen(
                             }
                         } else {
                             GradientActionButton(
-                                text = "ترجمه به ${targetLang.labelFa}",
+                                text = "ترجمه به ${targetLang.nativeName}",
                                 icon = Icons.Outlined.Translate,
                                 enabled = isChatCoreReady && inputText.isNotBlank(),
                                 onClick = {
@@ -418,10 +454,13 @@ fun TranslateScreen(
                                     translateJob = scope.launch {
                                         try {
                                             if (tinyAsrEngine.isLoaded) tinyAsrEngine.unload()
-                                            val sysPrompt = if (targetLang == TranslationLang.PERSIAN) {
-                                                "تو مترجم حرفه‌ای انگلیسی به فارسی هستی. فقط ترجمه فارسی روان، دقیق و طبیعی متن ورودی را برگردان و هیچ توضیح یا مقدمه اضافه ننویس."
-                                            } else {
-                                                "You are a professional Persian-to-English translator. Return ONLY the natural, accurate English translation without explanations or extra text."
+                                            val sysPrompt = when (targetLang) {
+                                                TranslationLang.PERSIAN ->
+                                                    "تو مترجم حرفه‌ای هستی. متن ورودی را دقیق و روان به فارسی ترجمه کن. فقط ترجمه فارسی را برگردان بدون توضیح اضافه."
+                                                TranslationLang.ENGLISH ->
+                                                    "You are a professional translator. Translate the input accurately into natural English. Return ONLY the English translation without explanations."
+                                                TranslationLang.ARABIC ->
+                                                    "أنت مترجم محترف. ترجم النص التالي إلى اللغة العربية الفصحى بدقة وسلاسة. أرجع الترجمة العربية فقط دون أي شرح."
                                             }
                                             val acc = StringBuilder()
                                             val (finalOut, _) = llamaEngine.runSinglePrompt(

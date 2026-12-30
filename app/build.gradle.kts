@@ -13,8 +13,8 @@ android {
         applicationId = "com.offlineai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "4.4.0"
+        versionCode = 10
+        versionName = "5.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

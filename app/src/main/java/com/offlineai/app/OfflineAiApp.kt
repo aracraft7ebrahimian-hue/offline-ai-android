@@ -42,6 +42,8 @@ class AppContainer(application: Application) {
     val connectivityObserver = ConnectivityObserver(application)
     val secureTokenStore = SecureTokenStore(application)
     val shardyOnlineClient = ShardyOnlineClient(secureTokenStore, connectivityObserver)
+    val onlineSttClient = com.offlineai.app.engine.asr.OnlineSttClient(secureTokenStore, connectivityObserver)
+    val liveMonitor = com.offlineai.app.core.monitor.LiveSystemMonitorSampler(application)
 
     private val database = AppDatabase.build(application)
     val historyRepository = HistoryRepository(database.transcriptionDao())
@@ -55,8 +57,10 @@ class AppContainer(application: Application) {
     lateinit var ttsSpeaker: ShardyTtsController
         private set
 
-    // Inter-feature text handoffs (zero manual copy-paste between screens)
+    // Inter-feature text handoffs & preserved Chat session across tab switches
     val pendingChatDraft = MutableStateFlow<String?>(null)
+    val activeChatSessionId = MutableStateFlow<Long?>(null)
+    val activeChatModeName = MutableStateFlow("OFFLINE")
     val pendingTranslateDraft = MutableStateFlow<String?>(null)
     val pendingTextToolsDraft = MutableStateFlow<String?>(null)
     val pendingAgentTextDraft = MutableStateFlow<String?>(null)
@@ -128,7 +132,7 @@ class AppContainer(application: Application) {
         sherpaOnnxAsrEngine = SherpaOnnxAsrEngine(application, modelManager)
         whisperCppAsrEngine = WhisperCppAsrEngine(application, modelManager)
         multiModelFileAsr = MultiModelFileAsr(modelManager, tinyAsrEngine, sherpaOnnxAsrEngine, whisperCppAsrEngine)
-        llamaEngine = LlamaEngine(application, modelManager)
+        llamaEngine = LlamaEngine(application, modelManager, liveMonitor)
         offlineOcrEngine = OfflineOcrEngine(modelManager)
         semanticSearchEngine = SemanticSearchEngine(
             modelManager = modelManager,

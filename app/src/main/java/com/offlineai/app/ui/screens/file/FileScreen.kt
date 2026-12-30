@@ -36,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,16 +76,28 @@ fun FileScreen(
     outputFontSizeSp: Float,
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
-    onOpenResult: (Long) -> Unit
+    onOpenResult: (Long) -> Unit,
+    onlineSttClient: com.offlineai.app.engine.asr.OnlineSttClient? = null,
+    preferencesRepository: com.offlineai.app.core.storage.PreferencesRepository? = null,
+    tokenStore: com.offlineai.app.core.security.SecureTokenStore? = null
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val vm: FileTranscribeViewModel = viewModel(
-        factory = FileTranscribeViewModel.Factory(context, engine, historyRepository)
+        factory = FileTranscribeViewModel.Factory(context, engine, historyRepository, onlineSttClient)
     )
     val uiState by vm.uiState.collectAsState()
     val modelStatuses by modelManager.statuses.collectAsState()
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
     val isAsrReady = modelManager.isAnyAsrReady()
+    val prefs by (preferencesRepository?.preferencesFlow
+        ?: kotlinx.coroutines.flow.flowOf(com.offlineai.app.core.storage.UserPreferences()))
+        .collectAsState(initial = com.offlineai.app.core.storage.UserPreferences())
+    val hasOnlineKey by (tokenStore?.hasOnlineSttKeyFlow
+        ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
+
+    var useOnlineMode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showOnlinePrivacyDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -93,19 +107,86 @@ fun FileScreen(
         }
     }
 
+    if (showOnlinePrivacyDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showOnlinePrivacyDialog = false },
+            title = { Text("ارسال صدا در حالت آنلاین") },
+            text = {
+                Text("در حالت صوت آنلاین، فایل صوتی یا ویدیویی انتخاب‌شده فقط با کلید API شخصی شما به ارائه‌دهنده انتخابی ارسال می‌شود. در حالت آفلاین هیچ صدایی از گوشی خارج نمی‌شود.")
+            },
+            confirmButton = {
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = {
+                        showOnlinePrivacyDialog = false
+                        useOnlineMode = true
+                        scope.launch { preferencesRepository?.setOnlineSttPrivacyAcknowledged(true) }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("متوجه شدم، ادامه") }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showOnlinePrivacyDialog = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("ماندن روی آفلاین") }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
-            title = "تبدیل فایل صوتی",
-            subtitle = "انتخاب فایل از گوشی و استخراج متن فارسی با زمان‌بندی",
+            title = "تبدیل فایل صوتی و ویدیو",
+            subtitle = if (useOnlineMode) "حالت آنلاین با کلید API شخصی شما" else "تبدیل کاملاً آفلاین روی گوشی با زمان‌بندی",
             onBack = onBack
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 110.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (!isAsrReady) {
+            // Offline (default) / Online mode switch
+            if (onlineSttClient != null) {
+                item {
+                    ModernCard(contentPadding = PaddingValues(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { useOnlineMode = false },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = if (!useOnlineMode) ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) else ButtonDefaults.outlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("آفلاین (پیش‌فرض)", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!prefs.onlineSttSettings.privacyAcknowledged) {
+                                        showOnlinePrivacyDialog = true
+                                    } else {
+                                        useOnlineMode = true
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = if (useOnlineMode) ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) else ButtonDefaults.outlinedButtonColors(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (hasOnlineKey) "آنلاین (کلید شما)" else "آنلاین", maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!useOnlineMode && !isAsrReady) {
                 item {
                     AsrModelsSetupCard(
                         statuses = modelStatuses,
@@ -267,10 +348,21 @@ fun FileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     GradientActionButton(
-                                        text = if (uiState.phase == FileTranscribePhase.DONE) "تبدیل مجدد" else "شروع تبدیل",
+                                        text = if (useOnlineMode) "شروع تبدیل آنلاین"
+                                        else if (uiState.phase == FileTranscribePhase.DONE) "تبدیل مجدد"
+                                        else "شروع تبدیل",
                                         icon = Icons.Outlined.PlayArrow,
-                                        enabled = isAsrReady,
-                                        onClick = { vm.startTranscription() },
+                                        enabled = if (useOnlineMode) true else isAsrReady,
+                                        onClick = {
+                                            if (useOnlineMode) {
+                                                vm.startOnlineTranscription(
+                                                    settings = prefs.onlineSttSettings,
+                                                    languageHint = modelManager.activeTinyAsrLangCode()
+                                                )
+                                            } else {
+                                                vm.startTranscription()
+                                            }
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                     OutlinedButton(
@@ -287,23 +379,37 @@ fun FileScreen(
                 }
             }
 
-            // Invalid File / Error Card
+            // Invalid File / Error Card with 1-tap Offline Fallback preserving selected audio!
             if (uiState.errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.ErrorOutline,
-                                contentDescription = null,
-                                tint = StatusError,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = uiState.errorMessage ?: "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LocalExtendedColors.current.statusErrorText
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = StatusError,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = uiState.errorMessage ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LocalExtendedColors.current.statusErrorText
+                                )
+                            }
+                            if (uiState.offerOfflineFallback && isAsrReady) {
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = {
+                                        useOnlineMode = false
+                                        vm.startTranscription()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("تبدیل همین فایل به‌صورت آفلاین")
+                                }
+                            }
                         }
                     }
                 }

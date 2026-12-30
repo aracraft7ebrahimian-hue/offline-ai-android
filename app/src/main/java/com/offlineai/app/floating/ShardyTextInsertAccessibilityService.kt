@@ -3,10 +3,12 @@ package com.offlineai.app.floating
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +18,11 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * PRIVACY GUARANTEE:
  * - Never reads, logs, stores, or transmits text from any other app in background events.
- * - [onAccessibilityEvent] checks ONLY a boolean focus flag (`focused.isEditable && !focused.isPassword`)
- *   so the minimal floating icon appears ONLY when typing inside a text field and stays hidden otherwise.
+ * - [onAccessibilityEvent] inspects ONLY boolean editable focus (`focused.isEditable && !focused.isPassword`)
+ *   and whether the soft keyboard window (`TYPE_INPUT_METHOD`) is open, so the Wispr Flow pill appears
+ *   ONLY when typing with the keyboard visible and stays completely hidden otherwise.
  * - Only writes spoken text into the currently focused editable field at the exact moment the user taps
- *   "قطع و درج" (or finishes floating recording in Direct Insert mode).
+ *   ✓ / «قطع و درج».
  */
 class ShardyTextInsertAccessibilityService : AccessibilityService() {
 
@@ -32,6 +35,12 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
 
         private val _isTextFieldFocused = MutableStateFlow(false)
         val isTextFieldFocusedFlow: StateFlow<Boolean> = _isTextFieldFocused.asStateFlow()
+
+        private val _isKeyboardOpen = MutableStateFlow(false)
+        val isKeyboardOpenFlow: StateFlow<Boolean> = _isKeyboardOpen.asStateFlow()
+
+        private val _keyboardHeightPx = MutableStateFlow(0)
+        val keyboardHeightPxFlow: StateFlow<Int> = _keyboardHeightPx.asStateFlow()
 
         private val _activePackage = MutableStateFlow<String?>(null)
         val activePackageFlow: StateFlow<String?> = _activePackage.asStateFlow()
@@ -67,8 +76,22 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         }
 
         fun getActiveHostPackageName(): String? {
-            val svc = instance ?: return null
-            return runCatching { svc.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            val svc = instance ?: return _activePackage.value
+            return runCatching { svc.rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: _activePackage.value
+        }
+
+        internal fun updateStateForTesting(
+            connected: Boolean,
+            focused: Boolean,
+            keyboardOpen: Boolean,
+            hostPackage: String? = null,
+            keyboardHeightPx: Int = if (keyboardOpen) 780 else 0
+        ) {
+            _isConnected.value = connected
+            _isTextFieldFocused.value = focused
+            _isKeyboardOpen.value = keyboardOpen
+            _keyboardHeightPx.value = keyboardHeightPx
+            _activePackage.value = hostPackage
         }
     }
 
@@ -80,11 +103,10 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Privacy-strict: ONLY inspects boolean editable focus & active package;
+        // Privacy-strict: ONLY inspects boolean editable focus, IME window presence & active package;
         // NEVER accesses node.text or event.text in background events.
         if (event == null) return
         val pkg = event.packageName?.toString()
-        // Ignore our own overlay window events so tapping the floating pill never clears focus state
         if (pkg == packageName && event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED) {
             return
         }
@@ -92,21 +114,72 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshInputFocusState() {
-        val state = runCatching {
-            val root = rootInActiveWindow ?: return@runCatching Pair(false, null as String?)
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            val eligible = focused != null && FloatingVisibilityPolicy.isEditableInputEligible(
-                isEditable = focused.isEditable,
-                isPassword = focused.isPassword
-            )
-            Pair(eligible, root.packageName?.toString())
-        }.getOrDefault(Pair(false, null))
+        // 1. Inspect interactive windows for IME (soft keyboard) visibility & exact height
+        var imeVisible: Boolean? = null
+        var imeHeight = 0
+        var appFocusedEditable = false
+        var hostPkg: String? = null
 
-        if (_isTextFieldFocused.value != state.first) {
-            _isTextFieldFocused.value = state.first
+        runCatching {
+            val winList = windows
+            if (!winList.isNullOrEmpty()) {
+                var foundIme = false
+                for (w in winList) {
+                    if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        val rect = Rect()
+                        w.getBoundsInScreen(rect)
+                        if (rect.height() > 120) {
+                            foundIme = true
+                            imeHeight = rect.height()
+                        }
+                    }
+                    if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        val wRoot = w.root ?: continue
+                        val wPkg = wRoot.packageName?.toString()
+                        if (wPkg == packageName) continue
+                        val focused = wRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                        if (focused != null && FloatingVisibilityPolicy.isEditableInputEligible(
+                                isEditable = focused.isEditable,
+                                isPassword = focused.isPassword
+                            )
+                        ) {
+                            appFocusedEditable = true
+                            hostPkg = wPkg
+                        }
+                    }
+                }
+                imeVisible = foundIme
+            }
         }
-        if (state.second != null && state.second != packageName) {
-            _activePackage.value = state.second
+
+        // 2. Fallback to rootInActiveWindow (covers OEMs where windows list omits active app)
+        if (!appFocusedEditable) {
+            runCatching {
+                val root = rootInActiveWindow
+                val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused != null && FloatingVisibilityPolicy.isEditableInputEligible(
+                        isEditable = focused.isEditable,
+                        isPassword = focused.isPassword
+                    )
+                ) {
+                    appFocusedEditable = true
+                    hostPkg = root.packageName?.toString()
+                }
+            }
+        }
+
+        val resolvedImeOpen = imeVisible ?: appFocusedEditable
+        if (_isTextFieldFocused.value != appFocusedEditable) {
+            _isTextFieldFocused.value = appFocusedEditable
+        }
+        if (_isKeyboardOpen.value != resolvedImeOpen) {
+            _isKeyboardOpen.value = resolvedImeOpen
+        }
+        if (_keyboardHeightPx.value != imeHeight) {
+            _keyboardHeightPx.value = imeHeight
+        }
+        if (hostPkg != null && hostPkg != packageName) {
+            _activePackage.value = hostPkg
         }
     }
 
@@ -120,6 +193,8 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         }
         _isConnected.value = false
         _isTextFieldFocused.value = false
+        _isKeyboardOpen.value = false
+        _keyboardHeightPx.value = 0
         _activePackage.value = null
         super.onDestroy()
     }
@@ -128,10 +203,10 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         val clean = textToInsert.trim()
         if (clean.isEmpty()) return false
 
-        val root = rootInActiveWindow ?: return false
-        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        // Search active window first, then fallback to interactive application windows (for Telegram/WhatsApp/Chrome/SMS)
+        val focused = findFocusedEditableNode() ?: return false
         return try {
-            if (!focused.isEditable) return false
+            if (!focused.isEditable || focused.isPassword) return false
 
             val existing = if (focused.isShowingHintText) {
                 ""
@@ -163,6 +238,24 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun findFocusedEditableNode(): AccessibilityNodeInfo? {
+        runCatching {
+            val active = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (active != null && active.isEditable && !active.isPassword) return active
+        }
+        runCatching {
+            val winList = windows ?: return null
+            for (w in winList) {
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val wRoot = w.root ?: continue
+                if (wRoot.packageName?.toString() == packageName) continue
+                val focused = wRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused != null && focused.isEditable && !focused.isPassword) return focused
+            }
+        }
+        return null
     }
 
     private fun findSelectedText(node: AccessibilityNodeInfo?): String? {

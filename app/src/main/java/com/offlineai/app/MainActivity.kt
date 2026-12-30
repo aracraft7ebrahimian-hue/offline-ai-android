@@ -49,7 +49,13 @@ class MainActivity : ComponentActivity() {
 
             OfflineAiTheme(
                 themeMode = prefs.themeMode,
-                colorPalette = prefs.colorPalette
+                colorPalette = prefs.colorPalette,
+                designStyle = prefs.designStyle,
+                glassMaterial = prefs.glassMaterial,
+                actionControlShape = prefs.actionControlShape,
+                bentoCornerStyle = prefs.bentoCornerStyle,
+                bentoDensityMode = prefs.bentoDensityMode,
+                uiLanguage = prefs.uiLanguage
             ) {
                 OfflineAiRoot(
                     container = appContainer,

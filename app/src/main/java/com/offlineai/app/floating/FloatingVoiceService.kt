@@ -42,14 +42,20 @@ import com.offlineai.app.AppContainer
 import com.offlineai.app.MainActivity
 import com.offlineai.app.OfflineAiApp
 import com.offlineai.app.R
+import android.app.AlarmManager
+import com.offlineai.app.engine.tts.ShardyWavWriter
+import com.offlineai.app.core.storage.AsrExecutionMode
+import com.offlineai.app.core.storage.OnlineSttSettings
 import com.offlineai.app.core.storage.ShardyColorPalette
 import com.offlineai.app.core.storage.UserPreferences
 import com.offlineai.app.engine.asr.AsrJsonCodec
 import com.offlineai.app.engine.asr.LiveAsrEvent
+import com.offlineai.app.engine.asr.OnlineSttResult
 import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.asr.WordTimestamp
 import com.offlineai.app.ui.navigation.NavRoutes
 import com.offlineai.app.widget.ShardyWidgetHelper
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,15 +74,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Wispr-Flow-style Floating Offline Voice-to-Text Overlay Service for Shardy.
+ * Wispr-Flow-style Liquid Glass Floating Voice-to-Text Overlay Service for Shardy v5.0.
  *
  * Key guarantees:
- * - Minimal circular transparent Shardy logo (default 40dp, zero dark square border) tinted by active color theme.
- * - Smart visibility (default ONLY_WHEN_TYPING): appears ONLY when focused in an editable text box;
+ * - Minimal circular transparent Shardy pill (default 40dp, zero dark square border) tinted by active color theme.
+ * - Smart visibility (default ONLY_WHEN_TYPING): appears ONLY when focused in an editable text box AND keyboard open;
  *   completely hidden (View.GONE) with zero CPU/battery drain the rest of the time.
- * - Slim, sleek recording bar right above the keyboard with live waveform, streaming text, and framed «قطع و درج».
- * - Direct cursor insertion via AccessibilityService with instant clipboard fallback («کپی شد، بچسبان»).
- * - Drag-to-edge or bottom dismiss hides temporarily (restorable from persistent notification).
+ * - Manual reveal button in persistent notification & Settings for apps that don't expose standard IME focus.
+ * - Auto-recovers after device reboot (ShardyBootReceiver) or swipe-close (onTaskRemoved).
+ * - Reference-4 slim iridescent Liquid Glass recording capsule above keyboard (✕ cancel / fading live waveform / ✓ confirm)
+ *   plus slim live caption & framed «قطع و درج» + Offline/Online mode toggle with zero-loss offline fallback.
  */
 class FloatingVoiceService : Service() {
 
@@ -117,9 +124,13 @@ class FloatingVoiceService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var bubbleSettings = FloatingBubbleSettings()
+    private var onlineSttSettings = OnlineSttSettings()
     private var activePalette = ShardyColorPalette.CYAN
     private var isA11yConnected = false
     private var isTextFieldFocused = false
+    private var isKeyboardOpen = false
+    private var keyboardHeightPx = 0
+    private var manualOverrideVisible = false
     private var userHasManuallyMoved = false
     private var vazirFont: Typeface? = null
 
@@ -134,6 +145,7 @@ class FloatingVoiceService : Service() {
     private var liveStatusView: TextView? = null
     private var liveWaveformView: FloatingWaveformView? = null
     private var liveStopActionBtn: TextView? = null
+    private var liveModeBadgeView: TextView? = null
 
     private var dismissZoneView: FrameLayout? = null
     private var menuView: LinearLayout? = null
@@ -143,9 +155,12 @@ class FloatingVoiceService : Service() {
     private var isRecording = false
     @Volatile
     private var isProcessing = false
+    @Volatile
+    private var useOnlineForCurrentRecording = false
     private var recordingJob: Job? = null
     private var liveSession: TinyAsrEngine.LiveAsrSession? = null
     private var committedWordsSnapshot = mutableListOf<WordTimestamp>()
+    private var onlinePcmChunks = mutableListOf<FloatArray>()
     private var latestLiveText = ""
     private var recordingStartMs: Long = 0L
     private var pulseAnimator: ValueAnimator? = null
@@ -165,26 +180,58 @@ class FloatingVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                serviceScope.launch { container.preferencesRepository.setFloatingServiceEnabled(false) }
                 stopAllAndExit()
                 return START_NOT_STICKY
             }
             ACTION_HIDE_ICON -> {
+                manualOverrideVisible = false
                 hideIconTemporarily()
                 return START_STICKY
             }
-            ACTION_SHOW_ICON, ACTION_START, null -> {
+            ACTION_SHOW_ICON -> {
+                if (!Settings.canDrawOverlays(this)) {
+                    stopAllAndExit()
+                    return START_NOT_STICKY
+                }
+                manualOverrideVisible = true
+                _isRunning.value = true
+                _isIconHidden.value = false
+                serviceScope.launch { container.preferencesRepository.setFloatingServiceEnabled(true) }
+                startOrUpdateForeground(recording = isRecording, iconHidden = false)
+                ensureBubbleAttached()
+                updateEffectiveIconVisibility(animate = true)
+            }
+            ACTION_START, null -> {
                 if (!Settings.canDrawOverlays(this)) {
                     stopAllAndExit()
                     return START_NOT_STICKY
                 }
                 _isRunning.value = true
                 _isIconHidden.value = false
+                serviceScope.launch { container.preferencesRepository.setFloatingServiceEnabled(true) }
                 startOrUpdateForeground(recording = isRecording, iconHidden = false)
                 ensureBubbleAttached()
                 updateEffectiveIconVisibility(animate = false)
             }
         }
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // Auto-recover after user swipes the app away if floating service is still enabled
+        if (container.preferencesRepository.isFloatingServiceEnabledSync() && Settings.canDrawOverlays(this)) {
+            runCatching {
+                val restartIntent = Intent(applicationContext, FloatingVoiceService::class.java).setAction(ACTION_START)
+                val pi = PendingIntent.getForegroundService(
+                    applicationContext, 3049, restartIntent,
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val am = getSystemService(ALARM_SERVICE) as? AlarmManager
+                am?.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 1200L, pi)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -201,24 +248,81 @@ class FloatingVoiceService : Service() {
             combine(
                 container.preferencesRepository.preferencesFlow,
                 ShardyTextInsertAccessibilityService.isConnectedFlow,
-                ShardyTextInsertAccessibilityService.isTextFieldFocusedFlow
-            ) { prefs: UserPreferences, connected: Boolean, focused: Boolean ->
-                Triple(prefs, connected, focused)
-            }.collectLatest { (prefs, connected, focused) ->
+                ShardyTextInsertAccessibilityService.isTextFieldFocusedFlow,
+                ShardyTextInsertAccessibilityService.isKeyboardOpenFlow,
+                ShardyTextInsertAccessibilityService.keyboardHeightPxFlow
+            ) { prefs: UserPreferences, connected: Boolean, focused: Boolean, kbdOpen: Boolean, kbdH: Int ->
+                arrayOf<Any>(prefs, connected, focused, kbdOpen, kbdH)
+            }.collectLatest { tuple ->
+                val prefs = tuple[0] as UserPreferences
+                val connected = tuple[1] as Boolean
+                val focused = tuple[2] as Boolean
+                val kbdOpen = tuple[3] as Boolean
+                val kbdH = tuple[4] as Int
+
                 val dockSideChanged = bubbleSettings.dockSide != prefs.floatingSettings.dockSide
+                val kbdHeightChanged = keyboardHeightPx != kbdH
                 bubbleSettings = prefs.floatingSettings
+                onlineSttSettings = prefs.onlineSttSettings
                 activePalette = prefs.colorPalette
                 isA11yConnected = connected
                 isTextFieldFocused = focused
+                isKeyboardOpen = kbdOpen
+                keyboardHeightPx = kbdH
 
                 if (dockSideChanged) {
                     userHasManuallyMoved = false
                 }
                 applyBubbleVisualSettings(snapToConfiguredSide = dockSideChanged)
+                if (kbdHeightChanged) {
+                    repositionOverlaysAboveKeyboard()
+                }
                 updateEffectiveIconVisibility(animate = true)
                 if (_isRunning.value) {
                     startOrUpdateForeground(recording = isRecording, iconHidden = _isIconHidden.value)
                 }
+            }
+        }
+    }
+
+    private fun computeSafeKeyboardOffsetPx(): Int {
+        val dm = resources.displayMetrics
+        val minOffset = dp(96)
+        val maxOffset = (dm.heightPixels * 0.56f).roundToInt().coerceAtLeast(minOffset)
+        val raw = when {
+            keyboardHeightPx > dp(120) -> keyboardHeightPx + dp(12)
+            isKeyboardOpen || isTextFieldFocused -> dp(296)
+            else -> dp(112)
+        }
+        return raw.coerceIn(minOffset, maxOffset)
+    }
+
+    private fun repositionOverlaysAboveKeyboard() {
+        val dm = resources.displayMetrics
+        val targetOffset = computeSafeKeyboardOffsetPx()
+        // Spring-move the recording capsule cleanly above the keyboard
+        val bar = liveBubbleView
+        val barLp = liveBubbleParams
+        if (bar != null && barLp != null && barLp.y != targetOffset) {
+            ValueAnimator.ofInt(barLp.y, targetOffset).apply {
+                duration = 200L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { anim ->
+                    barLp.y = anim.animatedValue as Int
+                    runCatching { windowManager.updateViewLayout(bar, barLp) }
+                }
+                start()
+            }
+        }
+        // Keep the idle bubble above the keyboard if not manually dragged
+        val bView = bubbleView
+        val bLp = bubbleParams
+        if (bView != null && bLp != null && !userHasManuallyMoved) {
+            val safeY = (dm.heightPixels - targetOffset - bLp.height - dp(14))
+                .coerceIn(dp(64), dm.heightPixels - bLp.height - dp(96))
+            if (abs(bLp.y - safeY) > dp(8)) {
+                bLp.y = safeY
+                runCatching { windowManager.updateViewLayout(bView, bLp) }
             }
         }
     }
@@ -231,20 +335,23 @@ class FloatingVoiceService : Service() {
             isTextFieldFocused = isTextFieldFocused,
             isRecording = isRecording,
             isProcessing = isProcessing,
-            isManuallyHidden = _isIconHidden.value
+            isManuallyHidden = _isIconHidden.value,
+            isKeyboardOpen = isKeyboardOpen,
+            manualOverrideVisible = manualOverrideVisible
         )
         if (shouldShow) {
             if (view.visibility != View.VISIBLE) {
                 view.visibility = View.VISIBLE
                 if (animate) {
                     view.alpha = 0f
-                    view.scaleX = 0.82f
-                    view.scaleY = 0.82f
+                    view.scaleX = 0.80f
+                    view.scaleY = 0.80f
                     view.animate()
                         .alpha(bubbleSettings.opacity)
                         .scaleX(1f)
                         .scaleY(1f)
-                        .setDuration(150L)
+                        .setDuration(170L)
+                        .setInterpolator(DecelerateInterpolator())
                         .start()
                 } else {
                     view.alpha = bubbleSettings.opacity
@@ -265,10 +372,10 @@ class FloatingVoiceService : Service() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "آیکون شناور شاردی",
+            "حباب شناور شاردی",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "اعلان سبک برای فعال بودن دکمه شناور تبدیل صدا به متن آفلاین"
+            description = "اعلان سبک برای فعال بودن حباب شناور صدا به متن شاردی"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -293,18 +400,18 @@ class FloatingVoiceService : Service() {
             bubbleSettings.visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING
 
         val title = when {
-            recording -> "شاردی در حال ضبط صدای آفلاین..."
-            iconHidden -> "آیکون شناور شاردی پنهان است"
+            recording -> "شاردی در حال ضبط صدا..."
+            iconHidden -> "حباب شناور شاردی پنهان است"
             smartWaiting && !isA11yConnected -> "نیاز به فعال‌سازی دسترس‌پذیری"
-            smartWaiting -> "آیکون شناور آماده (فقط موقع نوشتن)"
-            else -> "آیکون شناور شاردی فعال است"
+            smartWaiting -> "حباب شناور آماده (فقط موقع نوشتن)"
+            else -> "حباب شناور شاردی فعال است"
         }
         val text = when {
-            recording -> "برای درج متن، دکمه «قطع و درج» یا خود آیکون را بزنید"
-            iconHidden -> "برای نمایش دوباره آیکون روی دکمه زیر بزنید"
-            smartWaiting && !isA11yConnected -> "برای نمایش خودکار کنار کادر متن، سرویس دسترس‌پذیری را در تنظیمات فعال کنید"
-            smartWaiting -> "وقتی وارد کادر متنی شوید آیکون کوچک ظاهر می‌شود • بدون مصرف باتری"
-            else -> "آماده ضبط آفلاین • بدون مصرف باتری در حالت عادی"
+            recording -> "برای درج متن، ✓ یا «قطع و درج» را بزنید"
+            iconHidden -> "برای نمایش دوباره حباب روی دکمه زیر بزنید"
+            smartWaiting && !isA11yConnected -> "برای نمایش خودکار بالای کیبورد، دسترس‌پذیری را فعال کنید یا دستی نمایش دهید"
+            smartWaiting -> "با باز شدن کیبورد ظاهر می‌شود • بدون مصرف باتری هنگام پنهان بودن"
+            else -> "آماده ضبط • بدون مصرف باتری در حالت عادی"
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -316,13 +423,13 @@ class FloatingVoiceService : Service() {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
-        if (iconHidden) {
+        if (iconHidden || smartWaiting) {
             val showPending = PendingIntent.getService(
                 this, 12,
                 Intent(this, FloatingVoiceService::class.java).setAction(ACTION_SHOW_ICON),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "نمایش دوباره آیکون", showPending)
+            builder.addAction(0, if (iconHidden) "نمایش دوباره حباب" else "نمایش دستی حباب", showPending)
         }
         builder.addAction(0, "توقف سرویس", stopPending)
         return builder.build()
@@ -776,20 +883,25 @@ class FloatingVoiceService : Service() {
             return
         }
 
-        if (!container.modelManager.areAsrModelsReady()) {
+        val wantsOnline = onlineSttSettings.mode == AsrExecutionMode.ONLINE &&
+            container.secureTokenStore.hasOnlineSttKeyFlow.value
+        val offlineReady = container.modelManager.areAsrModelsReady()
+        if (!wantsOnline && !offlineReady) {
             showToastPill("مدل تبدیل صدا دانلود نشده؛ در حال باز کردن مدل‌ها")
             openAppRoute(NavRoutes.MODELS)
             return
         }
 
         isRecording = true
+        useOnlineForCurrentRecording = wantsOnline
         committedWordsSnapshot = mutableListOf()
+        onlinePcmChunks = mutableListOf()
         latestLiveText = ""
         recordingStartMs = SystemClock.elapsedRealtime()
         updateEffectiveIconVisibility(animate = false)
         startOrUpdateForeground(recording = true, iconHidden = false)
         startPulseAnimation()
-        showSlimRecordingBar("در حال آماده‌سازی...")
+        showSlimRecordingBar(if (wantsOnline) "ضبط آنلاین" else "در حال آماده‌سازی...")
 
         val useSilenceAutoStop = bubbleSettings.silenceAutoStopEnabled
         val silenceTracker = SilenceAutoStopTracker(
@@ -803,11 +915,16 @@ class FloatingVoiceService : Service() {
                     withContext(Dispatchers.IO) { runCatching { container.llamaEngine.unload() } }
                 }
 
-                val session = withContext(Dispatchers.IO) {
-                    container.tinyAsrEngine.openLiveSession()
+                val session = if (!useOnlineForCurrentRecording && offlineReady) {
+                    withContext(Dispatchers.IO) { container.tinyAsrEngine.openLiveSession() }
+                } else {
+                    null
                 }
                 liveSession = session
-                updateLiveBubbleText(status = "در حال گوش دادن...", body = "")
+                updateLiveBubbleText(
+                    status = if (useOnlineForCurrentRecording) "صوت آنلاین" else "آفلاین",
+                    body = ""
+                )
 
                 var latestVisualAmp = 0f
                 container.audioRecorder.recordLoop(
@@ -819,44 +936,49 @@ class FloatingVoiceService : Service() {
                     onAudioChunk = { floatSamples, length ->
                         if (!isRecording) return@recordLoop
 
-                        val events = session.push(floatSamples, length)
-                        var changed = false
-                        for (event in events) {
-                            when (event) {
-                                is LiveAsrEvent.Commit -> {
-                                    committedWordsSnapshot.addAll(event.words)
-                                    latestPartial = ""
-                                    changed = true
+                        if (useOnlineForCurrentRecording) {
+                            synchronized(onlinePcmChunks) {
+                                onlinePcmChunks.add(floatSamples.copyOf(length))
+                            }
+                        } else if (session != null) {
+                            val events = session.push(floatSamples, length)
+                            var changed = false
+                            for (event in events) {
+                                when (event) {
+                                    is LiveAsrEvent.Commit -> {
+                                        committedWordsSnapshot.addAll(event.words)
+                                        latestPartial = ""
+                                        changed = true
+                                    }
+                                    is LiveAsrEvent.Replace -> {
+                                        committedWordsSnapshot.clear()
+                                        committedWordsSnapshot.addAll(event.words)
+                                        latestPartial = ""
+                                        changed = true
+                                    }
+                                    is LiveAsrEvent.Partial -> {
+                                        latestPartial = AsrJsonCodec.wordsToText(event.open + event.tail)
+                                        changed = true
+                                    }
+                                    is LiveAsrEvent.Eou -> Unit
                                 }
-                                is LiveAsrEvent.Replace -> {
-                                    committedWordsSnapshot.clear()
-                                    committedWordsSnapshot.addAll(event.words)
-                                    latestPartial = ""
-                                    changed = true
+                            }
+
+                            val combined = buildCombinedLiveText(committedWordsSnapshot, latestPartial)
+                            latestLiveText = combined
+                            if (changed) {
+                                mainHandler.post {
+                                    updateLiveBubbleText(status = "آفلاین", body = combined)
                                 }
-                                is LiveAsrEvent.Partial -> {
-                                    latestPartial = AsrJsonCodec.wordsToText(event.open + event.tail)
-                                    changed = true
-                                }
-                                is LiveAsrEvent.Eou -> Unit
                             }
                         }
 
-                        val combined = buildCombinedLiveText(committedWordsSnapshot, latestPartial)
-                        latestLiveText = combined
-                        if (changed) {
-                            mainHandler.post {
-                                updateLiveBubbleText(status = "ضبط آفلاین", body = combined)
-                            }
-                        }
-
-                        // Optional silence auto-stop (ONLY if user enabled it in Settings)
                         if (useSilenceAutoStop) {
                             val approxRms = latestVisualAmp / 4.5f
                             val shouldStop = silenceTracker.onSample(
                                 nowMs = SystemClock.elapsedRealtime(),
                                 audioRms = approxRms,
-                                currentText = combined
+                                currentText = latestLiveText
                             )
                             if (shouldStop && isRecording) {
                                 mainHandler.post { stopRecordingInternal(finalizeResult = true) }
@@ -865,7 +987,7 @@ class FloatingVoiceService : Service() {
                     }
                 )
             } catch (_: CancellationException) {
-                // Normal stop cancellation
+                // Normal stop or cancel
             } catch (t: Throwable) {
                 isRecording = false
                 isProcessing = false
@@ -873,7 +995,7 @@ class FloatingVoiceService : Service() {
                 removeLiveBubble()
                 updateEffectiveIconVisibility(animate = true)
                 startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
-                showToastPill(t.message ?: "خطا در ضبط صدای آفلاین")
+                showToastPill(t.message ?: "خطا در ضبط صدا")
             }
         }
     }
@@ -883,7 +1005,8 @@ class FloatingVoiceService : Service() {
     private var processingAnimator: ValueAnimator? = null
 
     private fun stopRecordingInternal(finalizeResult: Boolean) {
-        if (!isRecording && liveSession == null) return
+        if (!isRecording && liveSession == null && onlinePcmChunks.isEmpty()) return
+        val wasOnline = useOnlineForCurrentRecording
         isRecording = false
         stopPulseAnimation()
 
@@ -892,9 +1015,14 @@ class FloatingVoiceService : Service() {
 
         val session = liveSession
         liveSession = null
+        val pcmSnapshot = synchronized(onlinePcmChunks) {
+            val copy = onlinePcmChunks.toList()
+            onlinePcmChunks.clear()
+            copy
+        }
         val durationSec = ((SystemClock.elapsedRealtime() - recordingStartMs).coerceAtLeast(500L)) / 1000f
 
-        if (!finalizeResult || session == null) {
+        if (!finalizeResult || (!wasOnline && session == null)) {
             isProcessing = false
             serviceScope.launch(Dispatchers.IO) {
                 runCatching { session?.close() }
@@ -903,6 +1031,9 @@ class FloatingVoiceService : Service() {
             removeLiveBubble()
             updateEffectiveIconVisibility(animate = true)
             startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
+            if (!finalizeResult) {
+                showToastPill("لغو شد؛ متنی درج نشد")
+            }
             return
         }
 
@@ -912,30 +1043,101 @@ class FloatingVoiceService : Service() {
         val fallbackText = latestLiveText
         val wordsCopy = committedWordsSnapshot.toMutableList()
         liveStopActionBtn?.isEnabled = false
-        updateLiveBubbleText(status = "در حال درج...", body = fallbackText)
+        updateLiveBubbleText(status = "در حال پردازش...", body = fallbackText)
 
         serviceScope.launch {
-            val finalWords = withContext(Dispatchers.IO) {
-                val tailEvents = runCatching { session.finish() }.getOrDefault(emptyList())
-                for (event in tailEvents) {
-                    when (event) {
-                        is LiveAsrEvent.Commit -> wordsCopy.addAll(event.words)
-                        is LiveAsrEvent.Replace -> {
-                            wordsCopy.clear()
-                            wordsCopy.addAll(event.words)
-                        }
-                        is LiveAsrEvent.Partial -> Unit
-                        is LiveAsrEvent.Eou -> Unit
+            val decodeStartMs = SystemClock.elapsedRealtime()
+            var rawSpoken = ""
+            var finalWords: List<WordTimestamp> = wordsCopy
+            var fallbackNote: String? = null
+
+            if (wasOnline) {
+                val wavFile = File(cacheDir, "shardy_floating_${System.currentTimeMillis()}.wav")
+                val totalLen = pcmSnapshot.sumOf { it.size }
+                if (totalLen > 1600) {
+                    val flat = FloatArray(totalLen)
+                    var pos = 0
+                    for (chunk in pcmSnapshot) {
+                        System.arraycopy(chunk, 0, flat, pos, chunk.size)
+                        pos += chunk.size
                     }
+                    withContext(Dispatchers.IO) {
+                        val pcm16 = ShardyWavWriter.floatToPcm16(flat)
+                        ShardyWavWriter.writeWavFile(pcm16, 16_000, wavFile)
+                    }
+                    val res = container.onlineSttClient.transcribeFile(
+                        audioFile = wavFile,
+                        mimeType = "audio/wav",
+                        languageHint = container.modelManager.activeTinyAsrLangCode(),
+                        settings = onlineSttSettings
+                    )
+                    when (res) {
+                        is OnlineSttResult.Success -> rawSpoken = res.text.trim()
+                        is OnlineSttResult.Failure -> {
+                            // Zero-loss fallback: transcribe the saved audio offline automatically if model is ready!
+                            if (container.modelManager.areAsrModelsReady()) {
+                                updateLiveBubbleText(status = "تبدیل آفلاین جایگزین...", body = "")
+                                val offlineText = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val offSess = container.tinyAsrEngine.openLiveSession()
+                                        val collected = mutableListOf<WordTimestamp>()
+                                        val ev1 = offSess.push(flat, flat.size)
+                                        val ev2 = offSess.finish()
+                                        (ev1 + ev2).forEach { ev ->
+                                            when (ev) {
+                                                is LiveAsrEvent.Commit -> collected.addAll(ev.words)
+                                                is LiveAsrEvent.Replace -> {
+                                                    collected.clear()
+                                                    collected.addAll(ev.words)
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
+                                        offSess.close()
+                                        container.tinyAsrEngine.unload()
+                                        AsrJsonCodec.wordsToText(collected).trim()
+                                    }.getOrDefault("")
+                                }
+                                rawSpoken = offlineText
+                                fallbackNote = if (offlineText.isNotBlank()) "آنلاین در دسترس نبود؛ با آفلاین درج شد"
+                                else res.error.userMessageFa
+                            } else {
+                                fallbackNote = res.error.userMessageFa
+                            }
+                        }
+                    }
+                    runCatching { wavFile.delete() }
                 }
-                runCatching { session.close() }
-                runCatching { container.tinyAsrEngine.unload() }
-                wordsCopy
+            } else if (session != null) {
+                finalWords = withContext(Dispatchers.IO) {
+                    val tailEvents = runCatching { session.finish() }.getOrDefault(emptyList())
+                    for (event in tailEvents) {
+                        when (event) {
+                            is LiveAsrEvent.Commit -> wordsCopy.addAll(event.words)
+                            is LiveAsrEvent.Replace -> {
+                                wordsCopy.clear()
+                                wordsCopy.addAll(event.words)
+                            }
+                            is LiveAsrEvent.Partial -> Unit
+                            is LiveAsrEvent.Eou -> Unit
+                        }
+                    }
+                    runCatching { session.close() }
+                    runCatching { container.tinyAsrEngine.unload() }
+                    wordsCopy
+                }
+                rawSpoken = AsrJsonCodec.wordsToText(finalWords).ifBlank { fallbackText }.trim()
             }
 
-            val rawSpoken = AsrJsonCodec.wordsToText(finalWords).ifBlank { fallbackText }.trim()
+            val decodeMs = (SystemClock.elapsedRealtime() - decodeStartMs).coerceAtLeast(1L)
+            if (rawSpoken.isNotBlank()) {
+                container.liveMonitor.recordAsrBenchmark(
+                    audioDurationSec = durationSec,
+                    decodeDurationSec = decodeMs / 1000f,
+                    modelLabel = if (wasOnline) "صوت آنلاین" else container.modelManager.activeTinyAsrDisplayName()
+                )
+            }
 
-            // Check if user spoke a Voice Edit Command targeting the previous text
             val editCmd = SmartSpeechCleaner.detectVoiceEditCommand(rawSpoken)
             var processedText = rawSpoken
             var customErrorToast: String? = null
@@ -1032,7 +1234,7 @@ class FloatingVoiceService : Service() {
                     }
                 }
             }
-            showToastPill(outcome.userMessageFa)
+            showToastPill(fallbackNote ?: outcome.userMessageFa)
         }
     }
 
@@ -1081,97 +1283,152 @@ class FloatingVoiceService : Service() {
     }
 
     /**
-     * Wispr-Flow-style slim floating recording bar docked cleanly right above the keyboard:
-     * tiny live waveform + real-time Persian text + framed «قطع و درج» button + compact × cancel.
+     * Reference-4 Wispr Flow Liquid Glass recording bar docked cleanly right above the keyboard:
+     * 1) Ultra-slim translucent live-caption + framed «قطع و درج» + Offline/Online mode chip (never covers chat messages)
+     * 2) Delicate 42dp Liquid Glass iridescent pill: [ ✕ Cancel | 19-bar tapered live waveform | ✓ Confirm ]
      */
     private fun showSlimRecordingBar(initialStatus: String) {
         removeLiveBubble()
         val dm = resources.displayMetrics
 
-        val bar = LinearLayout(this).apply {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.TRANSPARENT)
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        // Row 1: Compact live caption + framed «قطع و درج» + Offline/Online quick chip
+        val captionBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(activePalette.floatingBarBgHex)
-                setStroke(dp(1), withAlpha(activePalette.floatingAccentStartHex, 175))
+                cornerRadius = dp(18).toFloat()
+                setColor(withAlpha(activePalette.floatingBarBgHex, 212))
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
             }
-            elevation = dp(12).toFloat()
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            elevation = dp(8).toFloat()
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        val wave = FloatingWaveformView(this).apply {
-            setAccentColors(activePalette.floatingAccentStartHex, activePalette.floatingAccentEndHex)
-        }
-
-        val textColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), 0, dp(8), 0)
         }
 
         val statusTv = TextView(this).apply {
             text = initialStatus
             setTextColor(activePalette.floatingAccentStartHex)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            vazirFont?.let { typeface = it }
+            vazirFont?.let { typeface = Typeface.create(it, Typeface.BOLD) }
             maxLines = 1
         }
 
         val bodyTv = TextView(this).apply {
             text = "صحبت کنید..."
             setTextColor(Color.parseColor("#F8FAFC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp)
-            maxLines = 2
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp.coerceAtMost(15f))
+            maxLines = 1
             vazirFont?.let { typeface = it }
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        textColumn.addView(statusTv)
-        textColumn.addView(bodyTv)
 
         val stopInsertBtn = TextView(this).apply {
             text = stopButtonLabel()
             setTextColor(Color.parseColor("#060A12"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             vazirFont?.let { typeface = Typeface.create(it, Typeface.BOLD) }
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(activePalette.floatingAccentStartHex, activePalette.floatingAccentEndHex)
             ).apply {
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(14).toFloat()
             }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             setOnClickListener { stopRecordingInternal(finalizeResult = true) }
         }
 
+        captionBar.addView(statusTv)
+        captionBar.addView(bodyTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        captionBar.addView(stopInsertBtn)
+
+        // Row 2: Reference-4 Delicate Slim Liquid Glass Capsule [ ✕ | waveform | ✓ ]
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#D81A243C"),
+                    Color.parseColor("#E60D1528")
+                )
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.parseColor("#75FFFFFF"))
+            }
+            elevation = dp(14).toFloat()
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+
         val cancelBtn = TextView(this).apply {
-            text = "×"
-            setTextColor(Color.parseColor("#F87171"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            text = "✕"
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#26EF4444"))
-                setStroke(dp(1), Color.parseColor("#66EF4444"))
+                setColor(Color.parseColor("#2AFFFFFF"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
             }
             setOnClickListener { stopRecordingInternal(finalizeResult = false) }
         }
 
-        bar.addView(wave, LinearLayout.LayoutParams(dp(44), dp(22)))
-        bar.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(
-            stopInsertBtn,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6)
+        val wave = FloatingWaveformView(this).apply {
+            setAccentColors(activePalette.floatingAccentStartHex, activePalette.floatingAccentEndHex)
+        }
+
+        val confirmBtn = TextView(this).apply {
+            text = "✓"
+            setTextColor(Color.parseColor("#06101B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(activePalette.floatingAccentStartHex, activePalette.floatingAccentEndHex)
+            ).apply {
+                shape = GradientDrawable.OVAL
+            }
+            setOnClickListener { stopRecordingInternal(finalizeResult = true) }
+        }
+
+        pill.addView(cancelBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
+        pill.addView(
+            wave,
+            LinearLayout.LayoutParams(dp(118), dp(24)).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
             }
         )
-        bar.addView(cancelBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
+        pill.addView(confirmBtn, LinearLayout.LayoutParams(dp(32), dp(32)))
 
-        val barWidthPx = (dm.widthPixels * 0.92f).roundToInt().coerceAtMost(dp(396))
-        val aboveKeyboardOffset = if (isTextFieldFocused) dp(304) else dp(114)
+        wrapper.addView(
+            captionBar,
+            LinearLayout.LayoutParams(
+                (dm.widthPixels * 0.88f).roundToInt().coerceAtMost(dp(356)),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        )
+        wrapper.addView(
+            pill,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42))
+        )
+
+        val aboveKeyboardOffset = computeSafeKeyboardOffsetPx()
         val lp = WindowManager.LayoutParams(
-            barWidthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -1181,14 +1438,24 @@ class FloatingVoiceService : Service() {
             y = aboveKeyboardOffset
         }
 
-        liveBubbleView = bar
+        liveBubbleView = wrapper
         liveBubbleParams = lp
         liveStatusView = statusTv
         liveTextView = bodyTv
         liveWaveformView = wave
         liveStopActionBtn = stopInsertBtn
 
-        runCatching { windowManager.addView(bar, lp) }
+        wrapper.alpha = 0f
+        wrapper.translationY = dp(12).toFloat()
+        runCatching {
+            windowManager.addView(wrapper, lp)
+            wrapper.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
     }
 
     private fun updateLiveBubbleText(status: String, body: String) {
@@ -1204,6 +1471,7 @@ class FloatingVoiceService : Service() {
         liveTextView = null
         liveWaveformView = null
         liveStopActionBtn = null
+        liveModeBadgeView = null
     }
 
     private fun startPulseAnimation() {

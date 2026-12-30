@@ -281,6 +281,74 @@ object PersianTtsModelModule : AiModelModule {
 }
 
 /**
+ * Offline English Neural TTS (UI name strictly «صدای شاردی — English»).
+ */
+object EnglishTtsModelModule : AiModelModule {
+    override val id: String = "shardy_voice_tts_en"
+    override val nameFa: String = "صدای شاردی • English"
+    override val shortTierFa: String = "English"
+    override val subtitleFa: String = "خواندن طبیعی متن انگلیسی بدون اینترنت"
+    override val descriptionFa: String =
+        "تبدیل متن انگلیسی به گفتار طبیعی آفلاین با پخش جریانی و ذخیره فایل صوتی."
+    override val ramRequiredFa: String = "۴ گیگ"
+    override val speedLabelFa: String = "بسیار سریع"
+    override val accuracyLabelFa: String = "طبیعی"
+    override val capability: ModelCapability = ModelCapability.TEXT_TO_SPEECH
+    override val artifacts: List<ModelArtifact> = listOf(
+        ModelArtifact(
+            id = "shardy_tts_en_onnx",
+            downloadUrl = AppConfig.TTS_EN_ONNX_URL,
+            finalFileName = "en_US-lessac-medium.onnx",
+            expectedCompressedBytes = AppConfig.TTS_EN_ONNX_BYTES,
+            expectedUncompressedBytes = AppConfig.TTS_EN_ONNX_BYTES,
+            isGzipped = false
+        ),
+        ModelArtifact(
+            id = "shardy_tts_en_config",
+            downloadUrl = AppConfig.TTS_EN_CONFIG_URL,
+            finalFileName = "en_US-lessac-medium.onnx.json",
+            expectedCompressedBytes = AppConfig.TTS_EN_CONFIG_BYTES,
+            expectedUncompressedBytes = AppConfig.TTS_EN_CONFIG_BYTES,
+            isGzipped = false
+        )
+    )
+}
+
+/**
+ * Offline Arabic Neural TTS (UI name strictly «صدای شاردی — العربية»).
+ */
+object ArabicTtsModelModule : AiModelModule {
+    override val id: String = "shardy_voice_tts_ar"
+    override val nameFa: String = "صدای شاردی • العربية"
+    override val shortTierFa: String = "العربية"
+    override val subtitleFa: String = "خواندن طبیعی متن عربی بدون اینترنت"
+    override val descriptionFa: String =
+        "تبدیل متن عربی به گفتار طبیعی آفلاین با پخش جریانی و ذخیره فایل صوتی."
+    override val ramRequiredFa: String = "۴ گیگ"
+    override val speedLabelFa: String = "بسیار سریع"
+    override val accuracyLabelFa: String = "طبیعی"
+    override val capability: ModelCapability = ModelCapability.TEXT_TO_SPEECH
+    override val artifacts: List<ModelArtifact> = listOf(
+        ModelArtifact(
+            id = "shardy_tts_ar_onnx",
+            downloadUrl = AppConfig.TTS_AR_ONNX_URL,
+            finalFileName = "ar_JO-kareem-medium.onnx",
+            expectedCompressedBytes = AppConfig.TTS_AR_ONNX_BYTES,
+            expectedUncompressedBytes = AppConfig.TTS_AR_ONNX_BYTES,
+            isGzipped = false
+        ),
+        ModelArtifact(
+            id = "shardy_tts_ar_config",
+            downloadUrl = AppConfig.TTS_AR_CONFIG_URL,
+            finalFileName = "ar_JO-kareem-medium.onnx.json",
+            expectedCompressedBytes = AppConfig.TTS_AR_CONFIG_BYTES,
+            expectedUncompressedBytes = AppConfig.TTS_AR_CONFIG_BYTES,
+            isGzipped = false
+        )
+    )
+}
+
+/**
  * Offline Persian + English OCR.
  */
 object OfflineOcrModelModule : AiModelModule {

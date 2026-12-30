@@ -1,80 +1,47 @@
-# DESIGN.md — Shardy (شاردی)
+# DESIGN.md — Shardy (شاردی) v5.0
 
 > Read this file before designing or changing any screen. Every screen must follow it.
-> Sources: Material 3 Expressive (mobile-design-android skill), UI/UX Pro Max, UI Styles.
+> Sources: **ZedSecure** (`github.com/CluvexStudio/ZedSecure`, AGPL-3.0), Material 3 Expressive, UI/UX Pro Max.
+> License: **GNU Affero General Public License v3.0 (AGPL-3.0)** — preserve copyright, `LICENSE`, `NOTICE`, and ZedSecure attribution in About and release reports.
 
-## Visual theme
-- Base style: Material 3 Expressive + Bento Grid home + dark Aurora background.
-- Glassmorphism only for the floating voice icon and hero cards, over dark backdrop.
-- Personality: calm, premium, friendly. Not a Material template demo.
-- Each screen: max 1–2 hero moments (shape morph + spring motion + emphasized type + rich color). Everything else stays quiet.
+## 1. Four Selectable Designs (ZedSecure Architecture + Shardy Identity)
+- **Liquid Glass (لیکویید گلس):** vivid colorful gradient rounded feature cards (NOT milky glass!) with bold Persian typography; prismatic Liquid Glass with edge refraction applies **only** to floating chrome (floating bottom pill bar, detached round Search button, and Wispr Flow floating pill). Two selectable glass materials — **Transparent (شفاف)** and **Frosted (مات)** — automatically simplified on ≤ 4 GB RAM devices.
+- **Bento (بنتو):** warm cream backdrop in Light mode, large asymmetric pastel feature cards with distinct color per feature (Lavender Chat, Mint Voice, Sky Translate, Blush Agent, Peach OCR, Teal Skin), selectable corner roundness (`Leaf`/`Round`/`Soft`) and density (`Comfortable`/`Compact`).
+- **Pixel (پیکسل):** sharp pixel corners (`4dp`), crisp 3×2 neon-bordered square tool cards with distinct border color per feature, Cyan primary accent, pixel-styled hero banner, and detached Search button.
+- **Classic (قدیمی):** grounded traditional cards, docked bottom navigation bar, high-clarity everyday layout.
+- **Conditional Per-Design Settings:** settings specific to a design (e.g., Liquid Glass Transparent/Frosted toggle, Bento corner/density controls) appear **ONLY** when that design is active.
 
-## Colors (brand)
-- Primary cyan: #22D3EE
-- Secondary blue: #2563EB
-- Tertiary violet: #A855F7
-- Accent magenta: #D946EF
-- Dark navy background: #0B1026 (dark variant 1), pure black #000000 (dark variant 2, AMOLED)
-- Light background: #FFFFFF (light variant 1), warm cream #FAF6EE (light variant 2)
-- Theme picker: only two choices — Dark / Light — each with two variants. Never four separate options.
-- Use full M3 color roles (primary, secondary, tertiary, containers, 5 surface container levels). Never primary-on-white everywhere.
-- Contrast: text 4.5:1 minimum, large text 3:1. No gray-on-gray.
+## 2. Colors, Accents & Per-Section Identity
+- **12+ Accent Colors:** Blue, Indigo, Purple, Pink, Red, Orange, Gold, Green, Mint, Teal, Cyan, Graphite (plus AMOLED Pure Black toggle in Dark mode). User selection applies across the entire app AND the Wispr Flow floating bubble/recording bar immediately without restart.
+- **No monotonous single green:** every feature area carries its own distinct identity color:
+  - Voice / ASR (`Cyan`), Chat (`Indigo`/`Violet`), Translate (`Blue`), OCR (`Amber`/`Gold`), Agents (`Purple`/`Magenta`), Minecraft Skin (`Emerald`), TTS (`Rose`/`Pink`), Live Monitor (`Teal`).
+- **Dark & Light Themes:** must render accurately across all 4 designs with **≥ 4.5:1** text contrast (≥ 3:1 large text) and zero gray-on-gray.
 
-## Typography
-- Font: Vazirmatn everywhere. Persian digits. Jalali dates. Full RTL.
-- Emphasized headline for hero content, bodyLarge for supporting text. Never uniform bodyMedium everywhere.
-- Body text minimum 16sp, labels minimum 12sp, line height 1.5.
-- No model names anywhere in the app. The assistant is only «شاردی».
+## 3. Selectable Primary Action Shape
+- Users can choose among **3 primary control shapes**: **Button (دکمه)**, **Switch (کلید)**, and **Slider (کشویی)**, applied live without restart.
 
-## Layout
-- Home: Bento Grid — rounded tiles of different sizes, each tile one feature, equal gaps, one hero tile (chat).
-- Cards must not be identical rectangles. Vary size, shape and emphasis per content type.
-- Bottom navigation max 5 items, pill-shaped active indicator, active label in secondary color.
-- Primary actions in thumb reach (bottom). Touch targets minimum 48×48dp, 8dp+ spacing.
-- Edge-to-edge with proper WindowInsets. Content never hidden under system bars or toasts.
-- Badges and titles never wrap letter-by-letter or break into two lines. Shorten text instead.
+## 4. Typography, Languages & Concise Cards
+- **3 UI Languages:** Persian (`فارسی`, RTL, Vazirmatn + Persian digits), English (`English`, LTR, clean sans-serif + Latin digits), Arabic (`العربية`, RTL, Vazirmatn/Arabic + native presentation). Layout direction switches automatically and persists.
+- **Concise, Scannable Cards:** short title + 1-sentence description + compact size/RAM/speed/accuracy badges. Never truncate card copy with `...` ellipsis; shorten text cleanly instead. Full technical details expand on tap.
+- Touch targets **≥ 48×48dp**, spacing ≥ 8dp. No broken badges or letter-by-letter wrapping.
 
-## Motion
-- Springs, not tweens. Never hardcoded tween(300).
-- Spatial springs (bouncy) for position/size/shape. Effects springs (critically damped) for color/opacity. Never bouncy spring on alpha.
-- Match speed to size: fast for switches/buttons, default for sheets, slow for full-screen.
-- Shape morphing on state change, not simple cross-fade.
-- Respect remove-animations setting: fall back to snap/fade.
-- Every tap gets immediate feedback under 100ms (visual + haptic).
+## 5. Floating Glass Bottom Navigation & Navigation Guarantees
+- Floating glass pill bar + detached round Search button (`جست‌وجو`) in Liquid Glass / Bento / Pixel; clean docked bar in Classic.
+- **Zero navigation traps:** Home from Offline & Online Chat ALWAYS returns cleanly to Home; every bottom bar button works from every top-level screen; system Back from Chat returns to previous destination; chat session and draft are preserved across tab switches; active tab always reflects the real current screen.
 
-## Components
-- Buttons: rounded, real framed buttons. Never loose text acting as a button.
-- FAB: rounded square, not circular.
-- Chips: pill shape. Segmented choices: connected button group.
-- Loading: shape-morphing indicator, not circular spinner.
-- Sliders and switches must move in correct RTL direction and show value.
-- Settings: grouped sections with clear titles, one-line titles, tidy rows.
+## 6. Live System & AI Engine Monitor (ZedSecure-Derived)
+- Battery circular arc ring + % + charging/mA state; thermal headroom (distance to throttling) + battery °C + live sparkline; app CPU % (`/proc/self/stat`) + sparkline; app RAM MB (`/proc/self/status` `VmRSS`) + sparkline + separate active offline AI model RAM; offline engine status, active ASR/Chat models, and real last ASR & Chat speeds.
+- Lifecycle-scoped polling: **zero background CPU work** when Monitor is closed.
 
-## Chat UX
-- Empty state is onboarding: greeting, one-line scope, 3–5 tappable example prompts with real tasks.
-- Suggested prompt chips under the input, refreshed by context.
-- Streaming reply token-by-token; send button becomes stop button while generating.
-- Message actions on tap: copy, regenerate, edit, share.
-- Offline/online mode shown in the header, never hidden in settings.
-- Errors: what happened + next step + retry. Never raw API errors.
+## 7. Wispr Flow Floating Bubble & Online/Offline ASR
+- Small transparent circular pill (no dark square, never covers chat messages) tinted with active Shardy accent & Liquid Glass styling.
+- Smart visibility: appears **only** when an editable text box is focused and keyboard is open (Telegram, WhatsApp, Browser, SMS, etc.), with smooth spring appear/hide and manual Show trigger from notification/Settings.
+- Boot & force-stop service recovery; clear permission checklist (Overlay, Accessibility, Microphone) with direct Settings buttons.
+- Full floating recording bar above keyboard (`✕` cancel, live center waveform, accent `✓` confirm, live text, framed **«قطع و درج»** button), never hidden under keyboard or clipped off-screen.
+- Privacy-strict Accessibility: checks focus & inserts text only — NEVER reads, logs, stores, or transmits other apps' text. Zero CPU/battery when hidden.
+- Multi-language TinyASR (`TelegramMessenger/TinyASR` on Hugging Face) + optional user-key Online STT (Gemini / OpenAI-compatible) with offline-by-default privacy notice and 1-tap offline fallback preserving audio.
 
-## Floating voice icon
-- Circular Shardy logo, transparent edges, no dark square, draggable, snaps to edge.
-- Tap to record with live waveform and bubble text. Clear «قطع و درج» button while recording; never require silence.
-- Insert text directly at cursor in other apps (accessibility), else copy to clipboard with «کپی شد» message.
-- Clean up speech: remove fillers/repetitions, add Persian punctuation, lists from spoken items, personal dictionary, voice shortcuts.
-- Long-press menu: open Shardy, history, hide icon.
-
-## Never do
-- Uniform rounded rectangles everywhere.
-- Identical card layouts in every list.
-- Emoji as icons. Use SVG/Material icons.
-- Four theme options. Model names in UI. «تحویل فوری» wording.
-- Toasts covering bottom navigation.
-- Fake progress bars for generation.
-
-## Before delivery
-- Screenshot every screen in dark and light, both variants.
-- Check awkward states: empty, loading, error, offline, long text, small screen.
-- Verify Persian text rendering, RTL direction, badge wrapping, slider direction.
-- Report what was checked and what was skipped.
+## 8. Non-Negotiables
+- Never touch Shardy Voice (`v1.1.0`).
+- Zero bundled models inside APK; zero raw API/stacktrace errors shown to users; never log, display, or screenshot user API keys.
+- Verify screenshots across all 4 designs, 2 glass modes, 3 button shapes, multiple accents, Dark/Light themes, 3 UI languages, Live Monitor, and Wispr Flow bubble states before delivery.

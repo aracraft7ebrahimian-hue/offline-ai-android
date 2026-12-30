@@ -83,7 +83,8 @@ class ShardyPiperTtsEngine(context: Context) {
         sentence: String,
         speed: Float,
         onnxFile: File,
-        configFile: File
+        configFile: File,
+        defaultVoice: String = "fa"
     ): Result<ShortArray> = mutex.withLock {
         runCatching {
             val activeConfig = config?.takeIf {
@@ -120,18 +121,21 @@ class ShardyPiperTtsEngine(context: Context) {
             val ortEnv = env ?: throw IllegalStateException("موتور صدا در دسترس نیست.")
             val ortSession = session ?: throw IllegalStateException("نشست موتور صدا آماده نیست.")
 
-            val segments = PersianTtsNormalizer.segmentByLanguage(sentence)
-            if (segments.isEmpty()) return@runCatching ShortArray(0)
-
-            val ipaBuilder = StringBuilder()
-            for (seg in segments) {
-                val ipa = g2p.textToIpa(seg.text, seg.voice)
-                if (ipa.isNotEmpty()) {
-                    if (ipaBuilder.isNotEmpty()) ipaBuilder.append(' ')
-                    ipaBuilder.append(ipa)
+            val combinedIpa = if (defaultVoice == "fa") {
+                val segments = PersianTtsNormalizer.segmentByLanguage(sentence)
+                if (segments.isEmpty()) return@runCatching ShortArray(0)
+                val ipaBuilder = StringBuilder()
+                for (seg in segments) {
+                    val ipa = g2p.textToIpa(seg.text, seg.voice)
+                    if (ipa.isNotEmpty()) {
+                        if (ipaBuilder.isNotEmpty()) ipaBuilder.append(' ')
+                        ipaBuilder.append(ipa)
+                    }
                 }
+                ipaBuilder.toString().trim()
+            } else {
+                g2p.textToIpa(sentence.trim(), defaultVoice).trim()
             }
-            val combinedIpa = ipaBuilder.toString().trim()
             if (combinedIpa.isEmpty()) return@runCatching ShortArray(0)
 
             val tokenIds = activeConfig.encodeIpaToIds(combinedIpa)

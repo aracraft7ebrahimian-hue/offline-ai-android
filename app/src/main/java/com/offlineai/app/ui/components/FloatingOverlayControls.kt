@@ -145,9 +145,10 @@ fun FloatingVoiceToggleCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
+                val strings = com.offlineai.app.core.i18n.shardyStrings()
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "آیکون شناور صدا به متن",
+                        text = strings.floatingTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -159,17 +160,17 @@ fun FloatingVoiceToggleCard(
                     ) {
                         StatusPill(
                             text = when {
-                                isRunning && isHidden -> "موقت پنهان"
-                                isRunning -> "فعال"
-                                else -> "خاموش"
+                                isRunning && isHidden -> strings.floatingHidden
+                                isRunning -> strings.floatingOn
+                                else -> strings.floatingOff
                             },
                             containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
                             contentColor = if (isRunning) extended.statusSuccessText else extended.statusWarningText
                         )
                         val modeLabel = when {
-                            visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING -> "فقط موقع نوشتن"
+                            visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING -> strings.floatingOnlyTyping
                             deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected -> "درج مستقیم"
-                            else -> "نمایش همیشه"
+                            else -> strings.floatingAlways
                         }
                         StatusPill(
                             text = modeLabel,
@@ -214,9 +215,10 @@ fun FloatingVoiceToggleCard(
                 )
             }
 
-            // Full readable description (never truncated or hidden under Switch!)
+            // Full readable localized description (never truncated or hidden under Switch!)
+            val descStrings = com.offlineai.app.core.i18n.shardyStrings()
             Text(
-                text = "حباب کوچک و مینیمال که فقط هنگام نوشتن در کادر متن ظاهر می‌شود؛ با یک ضربه ضبط می‌کند و با «قطع و درج» مستقیم سر نشانگر می‌نویسد.",
+                text = descStrings.floatingSub,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

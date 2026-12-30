@@ -3,8 +3,11 @@ package com.offlineai.app.model
 import android.content.Context
 import android.os.StatFs
 import com.offlineai.app.core.network.ConnectivityObserver
+import com.offlineai.app.core.storage.ShardyUiLanguage
 import com.offlineai.app.model.modules.AccurateAsrModelModule
 import com.offlineai.app.model.modules.AccurateChatModelModule
+import com.offlineai.app.model.modules.ArabicTtsModelModule
+import com.offlineai.app.model.modules.EnglishTtsModelModule
 import com.offlineai.app.model.modules.HeavyAsrModelModule
 import com.offlineai.app.model.modules.OfflineChatModelModule
 import com.offlineai.app.model.modules.OfflineOcrModelModule
@@ -37,12 +40,8 @@ data class AccurateAsrFiles(
 )
 
 /**
- * Coordinates all modular offline AI packs (3 ASR tiers, 3 Offline Chat tiers, TTS, OCR, Semantic Search):
- * - Resumable HTTP 206 downloads with live percentage, bytes, speed, pause/resume
- * - Automatic resume when network reconnects after an unexpected disconnect
- * - Deep SHA-256 & GGUF magic integrity verification after download
- * - Separate active model selection for Speech-to-Text and Offline Chat with safe fallback on delete
- * - Live accounting of occupied model storage and device free space
+ * Coordinates all modular offline AI packs (3 Persian ASR tiers, dynamic TinyASR multilingual catalog,
+ * 3 Offline Chat tiers, 3-language TTS, OCR, Semantic Search).
  */
 class ModelManager(
     context: Context,
@@ -53,6 +52,13 @@ class ModelManager(
     private val appContext = context.applicationContext
     val modelsRootDir: File = File(appContext.filesDir, "models").apply { mkdirs() }
     private val prefs = appContext.getSharedPreferences("shardy_model_selection", Context.MODE_PRIVATE)
+
+    val tinyAsrCatalog: TinyAsrCatalogRepository = TinyAsrCatalogRepository(
+        context = appContext,
+        modelsRootDir = modelsRootDir,
+        connectivityObserver = connectivityObserver,
+        onActiveTinyChanged = { onModelDeleted(PersianAsrModelModule.id) }
+    )
 
     val asrModules: List<AiModelModule> = listOf(
         PersianAsrModelModule,
@@ -66,8 +72,13 @@ class ModelManager(
         AccurateChatModelModule
     )
 
-    val utilityModules: List<AiModelModule> = listOf(
+    val ttsModules: List<AiModelModule> = listOf(
         PersianTtsModelModule,
+        EnglishTtsModelModule,
+        ArabicTtsModelModule
+    )
+
+    val utilityModules: List<AiModelModule> = ttsModules + listOf(
         OfflineOcrModelModule,
         SemanticEmbeddingModelModule
     )
@@ -229,20 +240,34 @@ class ModelManager(
     // ASR accessors (Floating/Live always uses Fast; File/Subtitle uses active)
     // -------------------------------------------------------------------------
 
-    /** True when the Fast ASR pack (for Floating Voice Icon & Live Recording) is ready. */
-    fun areAsrModelsReady(): Boolean = PersianAsrModelModule.isReadyOnDisk(modelsRootDir)
+    /** True when the default Persian Fast ASR OR an active multilingual TinyASR model is ready. */
+    fun areAsrModelsReady(): Boolean =
+        activeTinyAsrFile() != null && sileroVadFile() != null
+
     fun isPersianAsrReady(): Boolean = areAsrModelsReady()
 
-    /** True when ANY of the 3 ASR packs (Fast, Accurate, Heavy) is downloaded for File/Subtitle. */
-    fun isAnyAsrReady(): Boolean = asrModules.any { it.isReadyOnDisk(modelsRootDir) }
+    /** True when ANY of the ASR packs (Persian tiers or TinyASR catalog) is downloaded. */
+    fun isAnyAsrReady(): Boolean =
+        asrModules.any { it.isReadyOnDisk(modelsRootDir) } || tinyAsrCatalog.activeTinyModelFile() != null
+
+    fun activeTinyAsrFile(): File? =
+        tinyAsrCatalog.activeTinyModelFile() ?: persianAsrFile()
+
+    fun activeTinyAsrLangCode(): String =
+        tinyAsrCatalog.activeTinyItem()?.primaryLangCode ?: "fa"
+
+    fun activeTinyAsrDisplayName(): String =
+        tinyAsrCatalog.activeTinyItem()?.nativeName ?: "فارسی (سریع)"
 
     fun resolveEffectiveFileAsrModelId(): String? {
+        if (tinyAsrCatalog.activeTinyModelFile() != null) return PersianAsrModelModule.id
         val sel = asrModules.find { it.id == _selectedAsrModelId.value }
         if (sel != null && sel.isReadyOnDisk(modelsRootDir)) return sel.id
         return asrModules.firstOrNull { it.isReadyOnDisk(modelsRootDir) }?.id
     }
 
     fun activeAsrTierLabelFa(): String {
+        tinyAsrCatalog.activeTinyItem()?.let { return it.nativeName }
         val id = resolveEffectiveFileAsrModelId() ?: _selectedAsrModelId.value
         return asrModules.find { it.id == id }?.shortTierFa ?: "سریع"
     }
@@ -297,20 +322,34 @@ class ModelManager(
     }
 
     // -------------------------------------------------------------------------
-    // Utility accessors (TTS, OCR, Semantic Search)
+    // Utility accessors (3-language TTS, OCR, Semantic Search)
     // -------------------------------------------------------------------------
+
+    fun ttsModuleFor(lang: ShardyUiLanguage): AiModelModule = when (lang) {
+        ShardyUiLanguage.FA -> PersianTtsModelModule
+        ShardyUiLanguage.EN -> EnglishTtsModelModule
+        ShardyUiLanguage.AR -> ArabicTtsModelModule
+    }
+
+    fun isTtsReadyFor(lang: ShardyUiLanguage): Boolean =
+        ttsModuleFor(lang).isReadyOnDisk(modelsRootDir)
 
     fun isPersianTtsReady(): Boolean = PersianTtsModelModule.isReadyOnDisk(modelsRootDir)
 
-    fun persianTtsOnnxFile(): File? {
-        val dir = PersianTtsModelModule.moduleDir(modelsRootDir)
-        return PersianTtsModelModule.artifacts.firstOrNull()?.resolveFinalFile(dir)?.takeIf { it.exists() }
+    fun ttsOnnxFileFor(lang: ShardyUiLanguage): File? {
+        val mod = ttsModuleFor(lang)
+        val dir = mod.moduleDir(modelsRootDir)
+        return mod.artifacts.firstOrNull()?.resolveFinalFile(dir)?.takeIf { it.exists() }
     }
 
-    fun persianTtsConfigFile(): File? {
-        val dir = PersianTtsModelModule.moduleDir(modelsRootDir)
-        return PersianTtsModelModule.artifacts.getOrNull(1)?.resolveFinalFile(dir)?.takeIf { it.exists() }
+    fun ttsConfigFileFor(lang: ShardyUiLanguage): File? {
+        val mod = ttsModuleFor(lang)
+        val dir = mod.moduleDir(modelsRootDir)
+        return mod.artifacts.getOrNull(1)?.resolveFinalFile(dir)?.takeIf { it.exists() }
     }
+
+    fun persianTtsOnnxFile(): File? = ttsOnnxFileFor(ShardyUiLanguage.FA)
+    fun persianTtsConfigFile(): File? = ttsConfigFileFor(ShardyUiLanguage.FA)
 
     fun isOfflineOcrReady(): Boolean = OfflineOcrModelModule.isReadyOnDisk(modelsRootDir)
 

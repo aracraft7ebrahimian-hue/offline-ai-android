@@ -38,6 +38,9 @@ class TinyAsrEngine(
     private var modelsHandle: Long = 0L
 
     @Volatile
+    private var loadedModelPath: String? = null
+
+    @Volatile
     private var pinnedBigCores: Int = 0
 
     override val isLoaded: Boolean
@@ -55,15 +58,20 @@ class TinyAsrEngine(
     }
 
     override suspend fun ensureLoaded() = withContext(nativeDispatcher) {
-        if (modelsHandle != 0L) return@withContext
-
-        TinyAsrNative.requireAvailable()
-
-        val asrFile = modelManager.persianAsrFile()
+        val asrFile = modelManager.activeTinyAsrFile()
         val vadFile = modelManager.sileroVadFile()
         if (asrFile == null || vadFile == null || !asrFile.exists() || !vadFile.exists()) {
-            throw IllegalStateException("مدل‌های گفتار فارسی هنوز دانلود نشده‌اند. ابتدا از بخش «مدل‌ها» دانلود کنید.")
+            throw IllegalStateException("مدل گفتار هنوز دانلود نشده است. ابتدا از بخش «مدل‌ها» دانلود کنید.")
         }
+
+        if (modelsHandle != 0L && loadedModelPath == asrFile.absolutePath) return@withContext
+        if (modelsHandle != 0L) {
+            TinyAsrNative.nativeFreeModels(modelsHandle)
+            modelsHandle = 0L
+            loadedModelPath = null
+        }
+
+        TinyAsrNative.requireAvailable()
 
         pinnedBigCores = TinyAsrNative.nativePinToBigCores()
         val handle = TinyAsrNative.nativeLoadFile(asrFile.absolutePath, vadFile.absolutePath)
@@ -74,11 +82,13 @@ class TinyAsrEngine(
         }
         TinyAsrNative.nativeSetThreads(handle, threads)
         modelsHandle = handle
+        loadedModelPath = asrFile.absolutePath
     }
 
     override suspend fun unload() = withContext(nativeDispatcher) {
         val handle = modelsHandle
         modelsHandle = 0L
+        loadedModelPath = null
         if (handle != 0L) {
             TinyAsrNative.nativeFreeModels(handle)
         }
@@ -90,7 +100,7 @@ class TinyAsrEngine(
         val beam = if (lowCpu) 2 else AppConfig.DEFAULT_BEAM_SIZE
         val sessionHandle = TinyAsrNative.nativeSessionNew(
             modelsHandle = modelsHandle,
-            lang = AppConfig.PERSIAN_LANG_CODE,
+            lang = modelManager.activeTinyAsrLangCode(),
             beam = beam,
             lowCpu = lowCpu
         )
@@ -111,7 +121,7 @@ class TinyAsrEngine(
         val fileHandle = withContext(nativeDispatcher) {
             TinyAsrNative.nativeFileNew(
                 modelsHandle = modelsHandle,
-                lang = AppConfig.PERSIAN_LANG_CODE,
+                lang = modelManager.activeTinyAsrLangCode(),
                 beam = AppConfig.DEFAULT_BEAM_SIZE
             )
         }

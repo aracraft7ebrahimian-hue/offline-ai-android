@@ -198,7 +198,9 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenTokenSetup: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onSessionChanged: (Long?) -> Unit = {},
+    onModeChanged: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -215,6 +217,8 @@ fun ChatScreen(
     )
 
     val uiState by vm.uiState.collectAsState()
+    LaunchedEffect(uiState.currentSessionId) { onSessionChanged(uiState.currentSessionId) }
+    LaunchedEffect(uiState.chatMode) { onModeChanged(uiState.chatMode.name) }
     val messages by vm.messages.collectAsState()
     val sessions by vm.sessions.collectAsState()
     val historyQuery by vm.historySearchQuery.collectAsState()

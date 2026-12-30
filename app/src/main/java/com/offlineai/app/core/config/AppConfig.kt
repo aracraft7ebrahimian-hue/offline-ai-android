@@ -9,7 +9,7 @@ object AppConfig {
     const val APP_BRAND_EN = "Shardy"
     const val APP_NAME_FA = "شاردی"
     const val APP_TAGLINE_FA = "هوش مصنوعی آفلاین و آنلاین روی گوشی شما"
-    const val APP_VERSION_LABEL = "نسخه ۴٫۴"
+    const val APP_VERSION_LABEL = "نسخه ۵٫۰"
 
     // =========================================================================
     // 1. Speech-to-Text (ASR) Models — Zero models bundled inside APK
@@ -101,6 +101,22 @@ object AppConfig {
     const val TTS_FA_CONFIG_BYTES = 7_088L
     const val TTS_FA_CONFIG_SHA256 =
         "d102276a05436613a05e1fbad8f125abcf8f56759aaf4fd36adf216653949997"
+
+    // Offline English neural TTS (en_US-lessac-medium, MIT)
+    const val TTS_EN_ONNX_URL =
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+    const val TTS_EN_ONNX_BYTES = 63_201_294L
+    const val TTS_EN_CONFIG_URL =
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+    const val TTS_EN_CONFIG_BYTES = 4_885L
+
+    // Offline Arabic neural TTS (ar_JO-kareem-medium, MIT)
+    const val TTS_AR_ONNX_URL =
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx"
+    const val TTS_AR_ONNX_BYTES = 63_221_984L
+    const val TTS_AR_CONFIG_URL =
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json"
+    const val TTS_AR_CONFIG_BYTES = 6_084L
 
     // Offline Persian & English OCR (tessdata_fast, Apache 2.0)
     const val OCR_FA_URL =

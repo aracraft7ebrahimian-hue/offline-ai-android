@@ -76,7 +76,9 @@ fun AboutScreen(onBack: () -> Unit) {
                     )
                     Text(
                         text = AppConfig.APP_BRAND_EN,
-                        style = MaterialTheme.typography.displaySmall.copy(brush = BrandGradientDiagonal)
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            brush = com.offlineai.app.ui.theme.LocalExtendedColors.current.accentBrush
+                        )
                     )
                     Text(
                         text = AppConfig.APP_TAGLINE_FA,
@@ -84,11 +86,18 @@ fun AboutScreen(onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    StatusPill(
-                        text = AppConfig.APP_VERSION_LABEL,
-                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        contentColor = MaterialTheme.colorScheme.primary
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusPill(
+                            text = AppConfig.APP_VERSION_LABEL,
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
+                        StatusPill(
+                            text = "AGPL-3.0",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
             }
 
@@ -101,8 +110,26 @@ fun AboutScreen(onBack: () -> Unit) {
                             Text("تعهد شفاف حریم خصوصی شاردی", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "بخش آفلاین شاردی تمام پردازش‌های صدا، متن، عکس، جستجو و ایجنت را ۱۰۰٪ روی سخت‌افزار گوشی شما انجام می‌دهد و هیچ داده‌ای به بیرون ارسال نمی‌کند. بخش شاردی آنلاین نیز فقط زمانی که خودتان انتخاب کنید و تنها با توکن شخصی رمزنگاری‌شده شما ارتباط برقرار می‌کند.",
+                            text = "بخش آفلاین شاردی تمام پردازش‌های صدا، متن، عکس، جستجو و ایجنت را ۱۰۰٪ روی سخت‌افزار گوشی شما انجام می‌دهد و هیچ داده‌ای به بیرون ارسال نمی‌کند. بخش آنلاین و صوت آنلاین فقط زمانی که خودتان انتخاب کنید و با کلید شخصی رمزنگاری‌شده شما عمل می‌کنند.",
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                ModernCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("لایسنس اوپن‌سورس و ذکر منبع", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "شاردی تحت مجوز GNU Affero General Public License v3.0 (AGPL-3.0) به‌صورت کاملاً متن‌باز منتشر می‌شود. کپی‌رایت، فایل LICENSE و NOTICE در مخزن پروژه حفظ شده‌اند.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "منبع معماری طراحی (چهار طراحی لیکویید گلس، بنتو، پیکسل و قدیمی) و مانیتور زنده دستگاه: مخزن متن‌باز ZedSecure (github.com/CluvexStudio/ZedSecure) — Copyright © 2026 CluvexStudio تحت لایسنس AGPL-3.0.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -118,7 +145,7 @@ fun AboutScreen(onBack: () -> Unit) {
                                 Icon(
                                     imageVector = Icons.Outlined.CheckCircle,
                                     contentDescription = null,
-                                    tint = BrandCyan,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .padding(top = 3.dp)
                                         .size(16.dp)

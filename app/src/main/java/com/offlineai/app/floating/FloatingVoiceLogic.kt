@@ -72,13 +72,16 @@ object FloatingVisibilityPolicy {
         isTextFieldFocused: Boolean,
         isRecording: Boolean,
         isProcessing: Boolean,
-        isManuallyHidden: Boolean
+        isManuallyHidden: Boolean,
+        isKeyboardOpen: Boolean = true,
+        manualOverrideVisible: Boolean = false
     ): Boolean {
         if (isManuallyHidden) return false
-        if (isRecording || isProcessing) return true
+        if (isRecording || isProcessing || manualOverrideVisible) return true
         return when (visibilityMode) {
             FloatingVisibilityMode.ALWAYS -> true
-            FloatingVisibilityMode.ONLY_WHEN_TYPING -> isAccessibilityConnected && isTextFieldFocused
+            FloatingVisibilityMode.ONLY_WHEN_TYPING ->
+                isAccessibilityConnected && isTextFieldFocused && isKeyboardOpen
         }
     }
 

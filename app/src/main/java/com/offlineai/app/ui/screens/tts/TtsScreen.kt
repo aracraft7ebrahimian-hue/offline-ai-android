@@ -125,8 +125,14 @@ fun TtsScreen(
     val lastSpokenText by ttsSpeaker.lastSpokenText.collectAsState()
     val history by ttsSpeaker.historyRepository.entries.collectAsState()
 
-    val ttsStatus = modelStatuses[PersianTtsModelModule.id] ?: ModelStatus.NotDownloaded
-    val isModelReady = ttsStatus is ModelStatus.Ready || modelManager.isPersianTtsReady()
+    val activeTtsLang = prefs.activeTtsLanguage
+    val activeTtsModuleId = when (activeTtsLang) {
+        com.offlineai.app.core.storage.ShardyUiLanguage.FA -> PersianTtsModelModule.id
+        com.offlineai.app.core.storage.ShardyUiLanguage.EN -> com.offlineai.app.model.modules.EnglishTtsModelModule.id
+        com.offlineai.app.core.storage.ShardyUiLanguage.AR -> com.offlineai.app.model.modules.ArabicTtsModelModule.id
+    }
+    val ttsStatus = modelStatuses[activeTtsModuleId] ?: ModelStatus.NotDownloaded
+    val isModelReady = ttsStatus is ModelStatus.Ready || modelManager.isTtsReadyFor(activeTtsLang)
 
     var inputText by remember { mutableStateOf("") }
     var isExporting by remember { mutableStateOf(false) }
@@ -142,8 +148,9 @@ fun TtsScreen(
                     text = initialText,
                     rate = prefs.ttsSpeed,
                     saveToHistory = true,
+                    language = activeTtsLang,
                     onModelMissing = {
-                        onShowMessage("برای خواندن متن، ابتدا «صدای شاردی» را از صفحه مدل‌ها دانلود کنید.")
+                        onShowMessage("برای خواندن متن، ابتدا بسته صدای «${activeTtsLang.nativeName}» را از صفحه مدل‌ها دانلود کنید.")
                     },
                     onError = onShowMessage
                 )
@@ -189,7 +196,7 @@ fun TtsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
             title = "صدای شاردی",
-            subtitle = "تبدیل متن به صدای فارسی کاملاً آفلاین",
+            subtitle = "تبدیل متن به گفتار آفلاین (فارسی، English، العربية)",
             onBack = onBack,
             actions = {
                 StatusPill(
@@ -202,16 +209,43 @@ fun TtsScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 110.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 3-Language Voice Selector (فارسی / English / العربية)
+            item {
+                ModernCard(contentPadding = PaddingValues(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.offlineai.app.core.storage.ShardyUiLanguage.entries.forEach { lang ->
+                            val selected = activeTtsLang == lang
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch { preferencesRepository.setActiveTtsLanguage(lang) }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = if (selected) ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) else ButtonDefaults.outlinedButtonColors(),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Text(lang.nativeName, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!isModelReady) {
                 item {
                     ShardyVoiceDownloadGuideCard(
                         status = ttsStatus,
                         isOnline = isOnline,
-                        onDownload = { modelManager.startDownload(PersianTtsModelModule.id) },
-                        onPause = { modelManager.pauseDownload(PersianTtsModelModule.id) },
+                        onDownload = { modelManager.startDownload(activeTtsModuleId) },
+                        onPause = { modelManager.pauseDownload(activeTtsModuleId) },
                         onOpenModels = onOpenModels
                     )
                 }
@@ -224,7 +258,7 @@ fun TtsScreen(
                         OutlinedTextField(
                             value = inputText,
                             onValueChange = { inputText = it },
-                            label = { Text("متن فارسی برای خواندن") },
+                            label = { Text("متن برای خواندن (${activeTtsLang.nativeName})") },
                             placeholder = { Text("متن مورد نظر را بنویسید یا از کلیپ‌بورد بچسبانید...") },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 fontSize = outputFontSizeSp.coerceAtLeast(15f).sp,
@@ -377,6 +411,7 @@ fun TtsScreen(
                                                     text = inputText,
                                                     rate = prefs.ttsSpeed,
                                                     saveToHistory = true,
+                                                    language = activeTtsLang,
                                                     onModelMissing = onOpenModels,
                                                     onError = onShowMessage
                                                 )

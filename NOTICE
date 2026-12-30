@@ -1,0 +1,47 @@
+Shardy (شاردی) — Copyright & Third-Party Open-Source Notices
+=============================================================
+
+Shardy (شاردی)
+Copyright (C) 2026 Shardy Contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See LICENSE for the full text of AGPL-3.0.
+
+-------------------------------------------------------------------------------
+Design System, UI Architecture & Live System Monitor Source Attribution
+-------------------------------------------------------------------------------
+
+ZedSecure
+Source: https://github.com/CluvexStudio/ZedSecure
+Copyright (C) 2026 CluvexStudio
+License: GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)
+
+Shardy v5.0 adapts design patterns, visual architecture, and live device
+monitoring concepts directly from ZedSecure, including:
+- Multi-design UI architecture (Liquid Glass with Transparent/Frosted modes,
+  Bento Grid, Pixel M3 Expressive, Classic) and conditional per-design settings
+- Accent color palette tokens, button/switch/slider action controls, and
+  floating glass bottom navigation bar with detached circular search action
+- Live System Monitor telemetry collection (battery ring & current draw,
+  thermal headroom & temperature sparklines, /proc/self/stat CPU delta,
+  /proc/self/status VmRSS memory sparklines)
+
+All derived and combined works in Shardy are distributed under AGPL-3.0-or-later
+in full compliance with the ZedSecure license and copyright notice.
+
+-------------------------------------------------------------------------------
+Offline AI Engines, Models & Typography
+-------------------------------------------------------------------------------
+
+1. TinyASR — https://huggingface.co/TelegramMessenger/TinyASR (Apache-2.0)
+2. Shenava Rizeh & Koochik — Reza2kn on Hugging Face (Apache-2.0)
+3. sherpa-onnx — https://github.com/k2-fsa/sherpa-onnx (Apache-2.0)
+4. whisper.cpp — https://github.com/ggerganov/whisper.cpp (MIT)
+5. llama.cpp — https://github.com/ggerganov/llama.cpp (MIT)
+6. Mana-Persian-Piper & Rhasspy Piper Voices (MIT / CC0)
+7. ONNX Runtime — https://github.com/microsoft/onnxruntime (MIT)
+8. eSpeak NG — https://github.com/espeak-ng/espeak-ng (GPL-3.0-or-later)
+9. Tesseract OCR / tessdata_fast — https://github.com/tesseract-ocr (Apache-2.0)
+10. Vazirmatn Font — https://github.com/rastikerdar/vazirmatn (OFL-1.1)

@@ -71,14 +71,15 @@ class ShardyTtsController(
     private val _lastSpokenText = MutableStateFlow("")
     val lastSpokenText: StateFlow<String> = _lastSpokenText.asStateFlow()
 
-    fun isModelReady(): Boolean = modelManager.isPersianTtsReady()
+    fun isModelReady(language: com.offlineai.app.core.storage.ShardyUiLanguage = com.offlineai.app.core.storage.ShardyUiLanguage.FA): Boolean =
+        modelManager.isTtsReadyFor(language)
 
     fun setSpeechRate(rate: Float) {
         currentSpeed = rate.coerceIn(0.5f, 2.0f)
     }
 
     /**
-     * Synthesizes and streams speech sentence-by-sentence.
+     * Synthesizes and streams speech sentence-by-sentence in Persian, English, or Arabic.
      * If `messageId` is already playing, stops it (toggle behavior for chat bubbles).
      */
     fun speak(
@@ -86,6 +87,7 @@ class ShardyTtsController(
         text: String,
         rate: Float = currentSpeed,
         saveToHistory: Boolean = false,
+        language: com.offlineai.app.core.storage.ShardyUiLanguage = com.offlineai.app.core.storage.ShardyUiLanguage.FA,
         onModelMissing: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
@@ -102,12 +104,18 @@ class ShardyTtsController(
             return
         }
 
-        val onnxFile = modelManager.persianTtsOnnxFile()
-        val configFile = modelManager.persianTtsConfigFile()
-        if (onnxFile == null || configFile == null || !modelManager.isPersianTtsReady()) {
-            onError("«صدای شاردی» هنوز دانلود نشده است. از صفحه مدل‌ها بسته حدود ۶۰ مگابایتی آن را دانلود کنید.")
+        val onnxFile = modelManager.ttsOnnxFileFor(language)
+        val configFile = modelManager.ttsConfigFileFor(language)
+        if (onnxFile == null || configFile == null || !modelManager.isTtsReadyFor(language)) {
+            onError("بسته صدای «${language.nativeName}» هنوز دانلود نشده است. از صفحه مدل‌ها آن را دانلود کنید.")
             onModelMissing()
             return
+        }
+
+        val espeakVoice = when (language) {
+            com.offlineai.app.core.storage.ShardyUiLanguage.FA -> "fa"
+            com.offlineai.app.core.storage.ShardyUiLanguage.EN -> "en-us"
+            com.offlineai.app.core.storage.ShardyUiLanguage.AR -> "ar"
         }
 
         stop()
@@ -124,7 +132,7 @@ class ShardyTtsController(
         _isSynthesizing.value = true
         _playbackState.value = TtsPlaybackState.PLAYING
         _progressFraction.value = 0f
-        _statusLabel.value = "در حال آماده‌سازی صدای شاردی..."
+        _statusLabel.value = "در حال آماده‌سازی صدای شاردی (${language.nativeName})..."
         _lastSpokenText.value = clean
 
         activeJob = scope.launch {
@@ -149,7 +157,8 @@ class ShardyTtsController(
                                 sentence = sentence,
                                 speed = currentSpeed,
                                 onnxFile = onnxFile,
-                                configFile = configFile
+                                configFile = configFile,
+                                defaultVoice = espeakVoice
                             )
                             val pcm = res.getOrElse { err ->
                                 throw IllegalStateException(err.message ?: "خطا در تولید صدا.")

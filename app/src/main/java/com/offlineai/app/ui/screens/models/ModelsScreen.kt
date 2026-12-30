@@ -1,7 +1,9 @@
 package com.offlineai.app.ui.screens.models
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +26,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -43,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,19 +59,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.offlineai.app.core.format.PersianFormat
+import com.offlineai.app.core.i18n.shardyStrings
 import com.offlineai.app.core.network.ConnectivityObserver
 import com.offlineai.app.model.AiModelModule
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
+import com.offlineai.app.model.TinyAsrCatalogItem
+import com.offlineai.app.model.TinyCatalogLoadState
 import com.offlineai.app.ui.components.GradientActionButton
 import com.offlineai.app.ui.components.ModernCard
 import com.offlineai.app.ui.components.PersianScreenTopBar
@@ -71,9 +83,11 @@ import com.offlineai.app.ui.components.ShardyTextButton
 import com.offlineai.app.ui.components.StatusPill
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
+import com.offlineai.app.ui.theme.ShardySectionAccents
 import com.offlineai.app.ui.theme.StatusError
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
+import kotlinx.coroutines.launch
 
 @Composable
 fun ModelsScreen(
@@ -88,16 +102,40 @@ fun ModelsScreen(
     val activeAsrId by modelManager.selectedAsrModelId.collectAsState()
     val activeChatId by modelManager.selectedChatModelId.collectAsState()
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
+
+    val tinyCatalog by modelManager.tinyAsrCatalog.catalog.collectAsState()
+    val tinyStatuses by modelManager.tinyAsrCatalog.statuses.collectAsState()
+    val tinyLoadState by modelManager.tinyAsrCatalog.loadState.collectAsState()
+    val activeTinyId by modelManager.tinyAsrCatalog.activeTinyId.collectAsState()
+
     val extended = LocalExtendedColors.current
+    val strings = shardyStrings()
+    val scope = rememberCoroutineScope()
 
     var pendingDeleteModule by remember { mutableStateOf<AiModelModule?>(null) }
+    var pendingDeleteTiny by remember { mutableStateOf<TinyAsrCatalogItem?>(null) }
     var pendingWarningModule by remember { mutableStateOf<AiModelModule?>(null) }
+    var tinySearchQuery by remember { mutableStateOf("") }
+    var showAllTinyModels by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         modelManager.refreshDiskStates()
+        modelManager.tinyAsrCatalog.fetchLiveCatalog()
     }
 
-    val readyCount = statuses.values.count { it is ModelStatus.Ready }
+    val filteredTiny = remember(tinyCatalog, tinySearchQuery) {
+        val q = tinySearchQuery.trim().lowercase()
+        if (q.isEmpty()) tinyCatalog else tinyCatalog.filter { it.searchTags.lowercase().contains(q) }
+    }
+    val visibleTiny = remember(filteredTiny, showAllTinyModels, tinySearchQuery) {
+        if (showAllTinyModels || tinySearchQuery.isNotBlank()) filteredTiny else filteredTiny.take(6)
+    }
+
+    val readyCount = statuses.values.count { it is ModelStatus.Ready } +
+        tinyStatuses.values.count { it is ModelStatus.Ready }
+    val nonTtsUtilities = remember(modelManager) {
+        modelManager.utilityModules.filterNot { mod -> modelManager.ttsModules.any { it.id == mod.id } }
+    }
 
     fun requestDownload(module: AiModelModule) {
         val current = statuses[module.id]
@@ -111,14 +149,14 @@ fun ModelsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
-            title = "مدیریت مدل‌های آفلاین",
-            subtitle = "دانلود قابل ادامه، انتخاب مدل فعال و فضای ذخیره‌سازی",
+            title = strings.modelsTitle,
+            subtitle = strings.modelsSub,
             onBack = onBack
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 114.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Storage & Free Space Summary Card
@@ -150,13 +188,21 @@ fun ModelsScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "فضای اشغال‌شده مدل‌ها",
+                                        text = when (strings.language) {
+                                            com.offlineai.app.core.storage.ShardyUiLanguage.EN -> "Models storage used"
+                                            com.offlineai.app.core.storage.ShardyUiLanguage.AR -> "المساحة المستخدمة للنماذج"
+                                            com.offlineai.app.core.storage.ShardyUiLanguage.FA -> "فضای اشغال‌شده مدل‌ها"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = PersianFormat.bytes(totalBytes),
+                                        text = strings.formatDigits(
+                                            if (strings.language == com.offlineai.app.core.storage.ShardyUiLanguage.EN)
+                                                String.format(java.util.Locale.US, "%.1f MB", (totalBytes + modelManager.tinyAsrCatalog.totalOccupiedBytes()) / 1_048_576.0)
+                                            else PersianFormat.bytes(totalBytes + modelManager.tinyAsrCatalog.totalOccupiedBytes())
+                                        ),
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
@@ -164,7 +210,7 @@ fun ModelsScreen(
                                 }
                             }
                             StatusPill(
-                                text = if (isOnline) "آنلاین" else "آفلاین",
+                                text = if (isOnline) strings.modeOnline else strings.modeOffline,
                                 containerColor = if (isOnline) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.16f),
                                 contentColor = if (isOnline) extended.statusSuccessText else extended.statusWarningText
                             )
@@ -175,13 +221,21 @@ fun ModelsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             StorageStatChip(
-                                label = "فضای خالی گوشی",
+                                label = when (strings.language) {
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.EN -> "Free device storage"
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.AR -> "المساحة الفارغة"
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.FA -> "فضای خالی گوشی"
+                                },
                                 value = if (freeDeviceBytes > 0L) PersianFormat.bytes(freeDeviceBytes) else "—",
                                 modifier = Modifier.weight(1f)
                             )
                             StorageStatChip(
-                                label = "بسته‌های آماده",
-                                value = "${PersianFormat.number(readyCount)} از ${PersianFormat.number(modelManager.modules.size)}",
+                                label = when (strings.language) {
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.EN -> "Ready packs"
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.AR -> "الحزم الجاهزة"
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.FA -> "بسته‌های آماده"
+                                },
+                                value = strings.formatNumber(readyCount),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -201,7 +255,14 @@ fun ModelsScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "اینترنت قطع است. بسته‌های دانلودشده کاملاً آفلاین کار می‌کنند؛ دانلودهای ناتمام با وصل شدن اینترنت خودکار ادامه می‌یابند.",
+                                text = when (strings.language) {
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.EN ->
+                                        "Offline mode. Downloaded models keep working completely offline."
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.AR ->
+                                        "الاتصال مقطوع. النماذج المحمّلة تعمل بالكامل دون إنترنت."
+                                    com.offlineai.app.core.storage.ShardyUiLanguage.FA ->
+                                        "اینترنت قطع است. مدل‌های دانلودشده کاملاً آفلاین کار می‌کنند."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -211,24 +272,28 @@ fun ModelsScreen(
             }
 
             // =================================================================
-            // SECTION 1: SPEECH-TO-TEXT (صوت به متن: سریع، دقیق، سنگین)
+            // SECTION 1: SPEECH-TO-TEXT (صوت به متن فارسی)
             // =================================================================
             item {
                 ModelSectionHeader(
                     icon = Icons.Outlined.Mic,
-                    title = "صوت به متن",
-                    subtitle = "آیکون شناور و ضبط زنده همیشه با بسته «سریع» کار می‌کنند؛ «دقیق» و «سنگین» برای فایل صوتی و زیرنویس."
+                    accent = extended.sections.voice,
+                    title = strings.modelsSecAsr,
+                    subtitle = "بسته سریع برای حباب و ضبط زنده؛ دقیق و سنگین برای فایل و زیرنویس."
                 )
             }
 
             items(modelManager.asrModules, key = { it.id }) { module ->
                 val status = statuses[module.id] ?: ModelStatus.NotDownloaded
+                val isSelected = activeTinyId.isBlank() && activeAsrId == module.id && status is ModelStatus.Ready
                 ModelModuleCard(
                     module = module,
                     status = status,
+                    accentColor = extended.sections.voice,
                     isSelectableGroup = true,
-                    isActiveSelected = activeAsrId == module.id && status is ModelStatus.Ready,
+                    isActiveSelected = isSelected,
                     onSelectActive = {
+                        modelManager.tinyAsrCatalog.clearActiveTinySelection()
                         if (modelManager.selectAsrModel(module.id)) {
                             onShowMessage("بسته «${module.nameFa}» به‌عنوان مدل فعال صوت انتخاب شد.")
                         }
@@ -238,8 +303,8 @@ fun ModelsScreen(
                     onVerify = {
                         val ok = modelManager.verifyModelIntegrity(module.id)
                         onShowMessage(
-                            if (ok) "فایل‌های «${module.nameFa}» سالم و تاییدشده هستند."
-                            else "فایل ناقص یا آسیب‌دیده است؛ لطفاً حذف و دوباره دانلود کنید."
+                            if (ok) "فایل‌های «${module.nameFa}» سالم هستند."
+                            else "فایل ناقص است؛ لطفاً حذف و دوباره دانلود کنید."
                         )
                     },
                     onDeleteRequest = { pendingDeleteModule = module }
@@ -247,14 +312,134 @@ fun ModelsScreen(
             }
 
             // =================================================================
-            // SECTION 2: OFFLINE CHAT (چت آفلاین: سریع، استدلال، دقیق)
+            // SECTION 2: MULTILINGUAL TINYASR CATALOG (مدل‌های تاینی)
+            // =================================================================
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                ModelSectionHeader(
+                    icon = Icons.Outlined.Language,
+                    accent = extended.sections.translate,
+                    title = strings.modelsSecTinyAsr,
+                    subtitle = "دانلود مدل‌های سبک زبان‌های دیگر؛ با لمس کارت جزئیات باز می‌شود."
+                )
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = tinySearchQuery,
+                        onValueChange = { tinySearchQuery = it },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        placeholder = { Text(strings.tinyAsrSearchHint) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (tinyLoadState is TinyCatalogLoadState.OfflineOrError) {
+                        val errMsg = (tinyLoadState as TinyCatalogLoadState.OfflineOrError).messageFa
+                        ModernCard(contentPadding = PaddingValues(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = errMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.statusWarningText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = { scope.launch { modelManager.tinyAsrCatalog.fetchLiveCatalog() } },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text(strings.retryBtn, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    if (activeTinyId.isNotBlank()) {
+                        val activeName = modelManager.tinyAsrCatalog.activeTinyItem()?.nativeName ?: activeTinyId
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "مدل صوتی فعال: $activeName",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        modelManager.tinyAsrCatalog.clearActiveTinySelection()
+                                        onShowMessage("مدل صوتی به بسته پیش‌فرض فارسی برگشت.")
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.heightIn(min = 44.dp)
+                                ) {
+                                    Text("بازگشت به فارسی", maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(visibleTiny, key = { it.id }) { item ->
+                val status = tinyStatuses[item.id] ?: ModelStatus.NotDownloaded
+                val isSelected = activeTinyId == item.id && status is ModelStatus.Ready
+                TinyCatalogCard(
+                    item = item,
+                    status = status,
+                    isActiveSelected = isSelected,
+                    onSelectActive = {
+                        if (modelManager.tinyAsrCatalog.selectActiveTinyModel(item.id)) {
+                            onShowMessage("مدل صوتی «${item.nativeName}» برای حباب و فایل فعال شد.")
+                        }
+                    },
+                    onDownload = { modelManager.tinyAsrCatalog.startDownload(item.id) },
+                    onPause = { modelManager.tinyAsrCatalog.pauseDownload(item.id) },
+                    onDeleteRequest = { pendingDeleteTiny = item }
+                )
+            }
+
+            if (filteredTiny.size > 6 && tinySearchQuery.isBlank()) {
+                item {
+                    OutlinedButton(
+                        onClick = { showAllTinyModels = !showAllTinyModels },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = if (showAllTinyModels) "نمایش فهرست کوتاه"
+                            else "نمایش همه زبان‌ها (${strings.formatNumber(filteredTiny.size)})",
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // =================================================================
+            // SECTION 3: OFFLINE CHAT (مدل‌های چت آفلاین)
             // =================================================================
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 ModelSectionHeader(
                     icon = Icons.Outlined.Forum,
-                    title = "چت آفلاین",
-                    subtitle = "انتخاب بسته فعال برای گفتگوی آفلاین، ترجمه، خلاصه‌سازی و ایجنت‌های شاردی."
+                    accent = extended.sections.chat,
+                    title = strings.modelsSecChat,
+                    subtitle = "برای گفتگوی آفلاین، ترجمه سه‌زبانه، خلاصه و ایجنت‌ها."
                 )
             }
 
@@ -263,6 +448,7 @@ fun ModelsScreen(
                 ModelModuleCard(
                     module = module,
                     status = status,
+                    accentColor = extended.sections.chat,
                     isSelectableGroup = true,
                     isActiveSelected = activeChatId == module.id && status is ModelStatus.Ready,
                     onSelectActive = {
@@ -275,8 +461,8 @@ fun ModelsScreen(
                     onVerify = {
                         val ok = modelManager.verifyModelIntegrity(module.id)
                         onShowMessage(
-                            if (ok) "فایل «${module.nameFa}» سالم و تاییدشده است."
-                            else "فایل ناقص یا آسیب‌دیده است؛ لطفاً حذف و دوباره دانلود کنید."
+                            if (ok) "فایل «${module.nameFa}» سالم است."
+                            else "فایل ناقص است؛ لطفاً حذف و دوباره دانلود کنید."
                         )
                     },
                     onDeleteRequest = { pendingDeleteModule = module }
@@ -284,22 +470,24 @@ fun ModelsScreen(
             }
 
             // =================================================================
-            // SECTION 3: AUXILIARY OFFLINE TOOLS (صدای شاردی، OCR، جستجوی معنایی)
+            // SECTION 4: 3-LANGUAGE TEXT-TO-SPEECH (صدای شاردی: فارسی، انگلیسی، عربی)
             // =================================================================
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 ModelSectionHeader(
-                    icon = Icons.Outlined.Tune,
-                    title = "سایر ابزارهای آفلاین",
-                    subtitle = "صدای شاردی (متن به گفتار)، خواندن عکس و جستجوی معنایی روی گوشی."
+                    icon = Icons.Outlined.RecordVoiceOver,
+                    accent = extended.sections.tts,
+                    title = strings.modelsSecTts,
+                    subtitle = "بسته‌های جداگانه خواندن متن برای فارسی، English و العربية."
                 )
             }
 
-            items(modelManager.utilityModules, key = { it.id }) { module ->
+            items(modelManager.ttsModules, key = { it.id }) { module ->
                 val status = statuses[module.id] ?: ModelStatus.NotDownloaded
                 ModelModuleCard(
                     module = module,
                     status = status,
+                    accentColor = extended.sections.tts,
                     isSelectableGroup = false,
                     isActiveSelected = false,
                     onSelectActive = {},
@@ -308,8 +496,43 @@ fun ModelsScreen(
                     onVerify = {
                         val ok = modelManager.verifyModelIntegrity(module.id)
                         onShowMessage(
-                            if (ok) "فایل «${module.nameFa}» سالم و تاییدشده است."
-                            else "فایل ناقص یا آسیب‌دیده است؛ لطفاً حذف و دوباره دانلود کنید."
+                            if (ok) "فایل «${module.nameFa}» سالم است."
+                            else "فایل ناقص است؛ لطفاً حذف و دوباره دانلود کنید."
+                        )
+                    },
+                    onDeleteRequest = { pendingDeleteModule = module }
+                )
+            }
+
+            // =================================================================
+            // SECTION 5: AUXILIARY OFFLINE TOOLS (OCR & Semantic Search)
+            // =================================================================
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                ModelSectionHeader(
+                    icon = Icons.Outlined.Tune,
+                    accent = extended.sections.ocr,
+                    title = strings.modelsSecTools,
+                    subtitle = "خواندن عکس به متن و جست‌وجوی معنایی کاملاً روی گوشی."
+                )
+            }
+
+            items(nonTtsUtilities, key = { it.id }) { module ->
+                val status = statuses[module.id] ?: ModelStatus.NotDownloaded
+                ModelModuleCard(
+                    module = module,
+                    status = status,
+                    accentColor = extended.sections.ocr,
+                    isSelectableGroup = false,
+                    isActiveSelected = false,
+                    onSelectActive = {},
+                    onDownload = { requestDownload(module) },
+                    onPause = { modelManager.pauseDownload(module.id) },
+                    onVerify = {
+                        val ok = modelManager.verifyModelIntegrity(module.id)
+                        onShowMessage(
+                            if (ok) "فایل «${module.nameFa}» سالم است."
+                            else "فایل ناقص است؛ لطفاً حذف و دوباره دانلود کنید."
                         )
                     },
                     onDeleteRequest = { pendingDeleteModule = module }
@@ -318,7 +541,7 @@ fun ModelsScreen(
         }
     }
 
-    // High-RAM Warning Dialog (for Heavy 574 MB ASR and Accurate 2.4 GB Chat)
+    // High-RAM Warning Dialog
     pendingWarningModule?.let { heavyMod ->
         AlertDialog(
             onDismissRequest = { pendingWarningModule = null },
@@ -339,25 +562,21 @@ fun ModelsScreen(
                         pendingWarningModule = null
                         modelManager.startDownload(target.id)
                     }
-                ) {
-                    Text("شروع دانلود")
-                }
+                ) { Text("شروع دانلود") }
             },
             dismissButton = {
-                ShardyTextButton(onClick = { pendingWarningModule = null }) {
-                    Text("انصراف")
-                }
+                ShardyTextButton(onClick = { pendingWarningModule = null }) { Text("انصراف") }
             }
         )
     }
 
-    // Delete Confirmation Dialog
+    // Delete Built-in Module Dialog
     pendingDeleteModule?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteModule = null },
             title = { Text("حذف ${target.nameFa}") },
             text = {
-                Text("فایل‌های ذخیره‌شده این بسته از حافظه گوشی پاک می‌شوند. در صورت نیاز هر زمان می‌توانید دوباره آن را دانلود کنید.")
+                Text("فایل‌های این بسته از گوشی پاک می‌شوند و در صورت فعال بودن، بسته جایگزین خودکار انتخاب می‌شود.")
             },
             confirmButton = {
                 ShardyTextButton(
@@ -367,14 +586,223 @@ fun ModelsScreen(
                         onShowMessage("بسته «${target.nameFa}» از گوشی حذف شد.")
                     },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = extended.statusErrorText)
-                ) {
-                    Text("حذف فایل‌ها", color = extended.statusErrorText)
-                }
+                ) { Text("حذف فایل‌ها", color = extended.statusErrorText) }
             },
             dismissButton = {
                 ShardyTextButton(onClick = { pendingDeleteModule = null }) { Text("انصراف") }
             }
         )
+    }
+
+    // Delete TinyASR Language Model Dialog
+    pendingDeleteTiny?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTiny = null },
+            title = { Text("حذف ${target.nativeName}") },
+            text = {
+                Text("مدل صوتی این زبان از گوشی حذف می‌شود. اگر این مدل فعال بود، شاردی خودکار به مدل پیش‌فرض برمی‌گردد.")
+            },
+            confirmButton = {
+                ShardyTextButton(
+                    onClick = {
+                        modelManager.tinyAsrCatalog.deleteModel(target.id)
+                        pendingDeleteTiny = null
+                        onShowMessage("مدل «${target.nativeName}» حذف شد.")
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = extended.statusErrorText)
+                ) { Text("حذف", color = extended.statusErrorText) }
+            },
+            dismissButton = {
+                ShardyTextButton(onClick = { pendingDeleteTiny = null }) { Text("انصراف") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TinyCatalogCard(
+    item: TinyAsrCatalogItem,
+    status: ModelStatus,
+    isActiveSelected: Boolean,
+    onSelectActive: () -> Unit,
+    onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onDeleteRequest: () -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    val strings = shardyStrings()
+    var expanded by remember { mutableStateOf(false) }
+    val isReady = status is ModelStatus.Ready
+    val isBusy = status is ModelStatus.Downloading || status is ModelStatus.Extracting
+
+    ModernCard(highlightBorder = isActiveSelected || isBusy) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = item.nativeName,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "مدل صوتی سبک برای حباب و فایل صوتی",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                when {
+                    isActiveSelected -> StatusPill(
+                        text = strings.activeBadge,
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                    isReady -> StatusPill(
+                        text = strings.downloadedBadge,
+                        containerColor = StatusSuccess.copy(alpha = 0.16f),
+                        contentColor = extended.statusSuccessText
+                    )
+                    status is ModelStatus.Downloading -> StatusPill(
+                        text = PersianFormat.percent(status.progress),
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                    status is ModelStatus.Paused -> StatusPill(
+                        text = "متوقف",
+                        containerColor = StatusWarning.copy(alpha = 0.16f),
+                        contentColor = extended.statusWarningText
+                    )
+                    else -> Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Compact spec badges (no ellipsis truncation)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SpecTag("حجم: ${PersianFormat.bytes(item.downloadSizeBytes)}")
+                SpecTag("رم: ${strings.formatNumber(item.requiredRamGb)} گیگ")
+                SpecTag("سرعت: ${item.speedLabelFa}")
+                SpecTag("دقت: ${item.accuracyLabelFa}")
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Text(
+                    text = "کد زبان: ${item.primaryLangCode.uppercase()} • قابل استفاده آفلاین پس از دانلود و بازگشایی خودکار روی گوشی.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            when (status) {
+                is ModelStatus.Downloading -> {
+                    LinearProgressIndicator(
+                        progress = { status.progress },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = extended.surfaceHighlight,
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
+                    )
+                    OutlinedButton(
+                        onClick = onPause,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.pauseBtn, maxLines = 1)
+                    }
+                }
+                is ModelStatus.Extracting -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShardyMorphLoadingIndicator(size = 18.dp, color = MaterialTheme.colorScheme.primary)
+                        Text("در حال باز کردن و بررسی سلامت فایل...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                is ModelStatus.Paused -> {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = onDownload,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.resumeBtn, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onDeleteRequest,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteBtn, tint = extended.statusErrorText)
+                        }
+                    }
+                }
+                is ModelStatus.Error -> {
+                    Text(status.messageFa, style = MaterialTheme.typography.bodySmall, color = extended.statusErrorText)
+                    FilledTonalButton(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.retryBtn, maxLines = 1)
+                    }
+                }
+                is ModelStatus.Ready -> {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!isActiveSelected) {
+                            FilledTonalButton(
+                                onClick = onSelectActive,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.selectActiveBtn, maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onDeleteRequest,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, extended.statusErrorText.copy(alpha = 0.55f)),
+                            modifier = if (isActiveSelected) Modifier.fillMaxWidth().heightIn(min = 48.dp) else Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = extended.statusErrorText, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.deleteBtn, color = extended.statusErrorText, maxLines = 1)
+                        }
+                    }
+                }
+                else -> {
+                    FilledTonalButton(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("${strings.downloadBtn} (${PersianFormat.bytes(item.downloadSizeBytes)})", maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -398,15 +826,13 @@ private fun StorageStatChip(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
         }
     }
@@ -415,6 +841,7 @@ private fun StorageStatChip(
 @Composable
 private fun ModelSectionHeader(
     icon: ImageVector,
+    accent: Color,
     title: String,
     subtitle: String
 ) {
@@ -423,12 +850,15 @@ private fun ModelSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -449,6 +879,7 @@ private fun ModelSectionHeader(
 private fun ModelModuleCard(
     module: AiModelModule,
     status: ModelStatus,
+    accentColor: Color,
     isSelectableGroup: Boolean,
     isActiveSelected: Boolean,
     onSelectActive: () -> Unit,
@@ -458,12 +889,19 @@ private fun ModelModuleCard(
     onDeleteRequest: () -> Unit
 ) {
     val extended = LocalExtendedColors.current
+    val strings = shardyStrings()
+    var expanded by remember { mutableStateOf(false) }
     val isReady = status is ModelStatus.Ready
     val isDownloading = status is ModelStatus.Downloading || status is ModelStatus.Extracting
 
     ModernCard(highlightBorder = isActiveSelected || isDownloading) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Header: Icon + Name + Status badge
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Concise header: Icon + Short Title + 1-line Subtitle + Status Badge (NO ellipsis truncation)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -478,9 +916,9 @@ private fun ModelModuleCard(
                             .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                (if (isActiveSelected) MaterialTheme.colorScheme.primary
+                                (if (isActiveSelected) accentColor
                                 else if (isReady) StatusSuccess
-                                else MaterialTheme.colorScheme.secondary).copy(alpha = 0.14f)
+                                else accentColor).copy(alpha = 0.16f)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -489,9 +927,9 @@ private fun ModelModuleCard(
                             else if (module.requiresHighRamWarning) Icons.Outlined.Memory
                             else Icons.Outlined.GraphicEq,
                             contentDescription = null,
-                            tint = if (isActiveSelected) MaterialTheme.colorScheme.primary
+                            tint = if (isActiveSelected) accentColor
                             else if (isReady) extended.statusSuccessText
-                            else MaterialTheme.colorScheme.secondary,
+                            else accentColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -499,17 +937,13 @@ private fun ModelModuleCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = module.nameFa,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = module.subtitleFa,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -517,12 +951,12 @@ private fun ModelModuleCard(
 
                 when {
                     isActiveSelected -> StatusPill(
-                        text = "فعال",
+                        text = strings.activeBadge,
                         containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                         contentColor = MaterialTheme.colorScheme.primary
                     )
                     status is ModelStatus.Ready -> StatusPill(
-                        text = "دانلودشده",
+                        text = strings.downloadedBadge,
                         containerColor = StatusSuccess.copy(alpha = 0.16f),
                         contentColor = extended.statusSuccessText
                     )
@@ -547,21 +981,14 @@ private fun ModelModuleCard(
                         contentColor = extended.statusErrorText
                     )
                     else -> StatusPill(
-                        text = if (module.isDefaultInGroup) "پیش‌فرض" else module.shortTierFa.ifBlank { "دانلود" },
+                        text = if (module.isDefaultInGroup) "پیش‌فرض" else module.shortTierFa.ifBlank { strings.downloadBtn },
                         containerColor = extended.surfaceHighlight,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // One-sentence Persian usage description
-            Text(
-                text = module.descriptionFa,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Compact Spec Chips: Size, RAM, Speed, Accuracy
+            // Compact Spec Badges: Size, RAM, Speed, Accuracy
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -575,15 +1002,21 @@ private fun ModelModuleCard(
                 SpecTag("دقت: ${module.accuracyLabelFa}")
             }
 
-            // Status-specific progress / error / disk usage
+            // Details expand cleanly on tap (keeps default cards super clean & glanceable!)
+            AnimatedVisibility(visible = expanded) {
+                Text(
+                    text = module.descriptionFa,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             when (status) {
                 is ModelStatus.Ready -> {
                     Text(
-                        text = "فضای اشغال‌شده: ${PersianFormat.bytes(status.diskBytes)} • سالم و آماده اجرا",
+                        text = "روی گوشی: ${PersianFormat.bytes(status.diskBytes)} • سالم",
                         style = MaterialTheme.typography.labelSmall,
-                        color = extended.statusSuccessText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = extended.statusSuccessText
                     )
                 }
                 is ModelStatus.Downloading -> {
@@ -592,24 +1025,17 @@ private fun ModelModuleCard(
                             progress = { status.progress },
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = extended.surfaceHighlight,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            val speedPart = if (status.bytesPerSecond > 0L) {
-                                " • ${PersianFormat.speed(status.bytesPerSecond)}"
-                            } else ""
+                            val speedPart = if (status.bytesPerSecond > 0L) " • ${PersianFormat.speed(status.bytesPerSecond)}" else ""
                             Text(
                                 text = "${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)}$speedPart",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
@@ -626,26 +1052,20 @@ private fun ModelModuleCard(
                             progress = { status.progress },
                             color = extended.statusWarningText,
                             trackColor = extended.surfaceHighlight,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
                         )
                         Text(
-                            text = "متوقف‌شده در ${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)} — ادامه از همین نقطه",
+                            text = "متوقف‌شده در ${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = extended.statusWarningText
                         )
                     }
                 }
                 is ModelStatus.Extracting -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ShardyMorphLoadingIndicator(size = 20.dp, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "در حال بررسی سلامت و آماده‌سازی فایل...",
+                            text = "در حال بررسی سلامت فایل...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -665,7 +1085,7 @@ private fun ModelModuleCard(
             when (status) {
                 ModelStatus.NotDownloaded -> {
                     GradientActionButton(
-                        text = "دانلود بسته (${PersianFormat.bytes(module.downloadSizeBytes)})",
+                        text = "${strings.downloadBtn} (${PersianFormat.bytes(module.downloadSizeBytes)})",
                         icon = Icons.Outlined.CloudDownload,
                         onClick = onDownload,
                         modifier = Modifier.fillMaxWidth()
@@ -675,22 +1095,17 @@ private fun ModelModuleCard(
                     OutlinedButton(
                         onClick = onPause,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("توقف موقت", maxLines = 1)
+                        Text(strings.pauseBtn, maxLines = 1)
                     }
                 }
                 is ModelStatus.Paused -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GradientActionButton(
-                            text = "ادامه دانلود",
+                            text = strings.resumeBtn,
                             icon = Icons.Outlined.PlayArrow,
                             onClick = onDownload,
                             modifier = Modifier.weight(1f)
@@ -701,17 +1116,14 @@ private fun ModelModuleCard(
                             border = BorderStroke(1.dp, extended.statusErrorText.copy(alpha = 0.55f)),
                             modifier = Modifier.heightIn(min = 52.dp)
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف", tint = extended.statusErrorText)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteBtn, tint = extended.statusErrorText)
                         }
                     }
                 }
                 is ModelStatus.Error -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GradientActionButton(
-                            text = if (status.downloadedBytes > 0L) "ادامه دانلود" else "تلاش دوباره",
+                            text = if (status.downloadedBytes > 0L) strings.resumeBtn else strings.retryBtn,
                             icon = Icons.Outlined.Refresh,
                             onClick = onDownload,
                             modifier = Modifier.weight(1f)
@@ -722,7 +1134,7 @@ private fun ModelModuleCard(
                             border = BorderStroke(1.dp, extended.statusErrorText.copy(alpha = 0.55f)),
                             modifier = Modifier.heightIn(min = 52.dp)
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف", tint = extended.statusErrorText)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = strings.deleteBtn, tint = extended.statusErrorText)
                         }
                     }
                 }
@@ -732,25 +1144,18 @@ private fun ModelModuleCard(
                             FilledTonalButton(
                                 onClick = onSelectActive,
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("انتخاب به‌عنوان مدل فعال", maxLines = 1)
+                                Text(strings.selectActiveBtn, maxLines = 1)
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = onVerify,
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -764,7 +1169,7 @@ private fun ModelModuleCard(
                             ) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = extended.statusErrorText, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("حذف", color = extended.statusErrorText, maxLines = 1)
+                                Text(strings.deleteBtn, color = extended.statusErrorText, maxLines = 1)
                             }
                         }
                     }

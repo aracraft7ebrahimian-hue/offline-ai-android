@@ -85,16 +85,36 @@ fun OfflineAiRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-    val showBottomBar = MainBottomTabs.any { it.routePattern == currentRoute } && !isImeVisible
+    val normalizedTabRoute = when {
+        currentRoute == null -> NavRoutes.HOME
+        currentRoute.startsWith("chat") -> NavRoutes.CHAT
+        else -> currentRoute
+    }
+    val showBottomBar = MainBottomTabs.any { it.routePattern == normalizedTabRoute } && !isImeVisible
 
-    // Handle Home Screen Widget deep-link launches
+    // Handle Home Screen Widget & Floating Menu deep-link launches
     val pendingDeepLink by container.pendingDeepLinkRoute.collectAsState()
     LaunchedEffect(pendingDeepLink) {
         val target = pendingDeepLink ?: return@LaunchedEffect
         container.pendingDeepLinkRoute.value = null
         when (target) {
             ShardyWidgetHelper.ROUTE_QUICK_NOTE -> navController.navigate(NavRoutes.SMART_NOTE)
-            ShardyWidgetHelper.ROUTE_QUICK_CHAT -> navController.navigate(NavRoutes.chat())
+            ShardyWidgetHelper.ROUTE_QUICK_CHAT -> navController.navigate(
+                NavRoutes.chat(
+                    sessionId = container.activeChatSessionId.value,
+                    mode = container.activeChatModeName.value
+                )
+            ) { launchSingleTop = true }
+            NavRoutes.HOME -> {
+                val popped = navController.popBackStack(NavRoutes.HOME, inclusive = false)
+                if (!popped) {
+                    navController.navigate(NavRoutes.HOME) {
+                        popUpTo(0) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
+            }
+            else -> runCatching { navController.navigate(target) { launchSingleTop = true } }
         }
     }
 
@@ -105,20 +125,57 @@ fun OfflineAiRoot(
         }
     }
 
-    val navigateToTab: (String) -> Unit = { route ->
+    /**
+     * Bulletproof bottom tab navigation:
+     * - Tapping HOME from Offline Chat, Online Chat, or ANY nested route ALWAYS pops cleanly to HOME
+     *   (never triggers restoreState loop back into Chat!).
+     * - Tapping CHAT resumes the active conversation session & mode cleanly.
+     * - Every tab works from every screen without trapping the user.
+     */
+    val navigateToTab: (String) -> Unit = { targetRoute ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        if (targetRoute == NavRoutes.HOME) {
+            val popped = navController.popBackStack(NavRoutes.HOME, inclusive = false)
+            if (!popped) {
+                navController.navigate(NavRoutes.HOME) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = false
+                        saveState = false
+                    }
+                    launchSingleTop = true
+                    restoreState = false
+                }
             }
-            launchSingleTop = true
-            restoreState = true
+        } else if (targetRoute == NavRoutes.CHAT_TAB_ROUTE || targetRoute.startsWith("chat")) {
+            val resolvedRoute = if (targetRoute == NavRoutes.CHAT_TAB_ROUTE) {
+                NavRoutes.chat(
+                    sessionId = container.activeChatSessionId.value,
+                    mode = container.activeChatModeName.value
+                )
+            } else targetRoute
+            navController.navigate(resolvedRoute) {
+                popUpTo(NavRoutes.HOME) {
+                    inclusive = false
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
+        } else {
+            navController.navigate(targetRoute) {
+                popUpTo(NavRoutes.HOME) {
+                    inclusive = false
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
     val sendTextToChat: (String) -> Unit = { text ->
         container.pendingChatDraft.value = text
-        navController.navigate(NavRoutes.chat())
+        navigateToTab(NavRoutes.chat(sessionId = container.activeChatSessionId.value, mode = container.activeChatModeName.value))
     }
     val sendTextToTranslate: (String) -> Unit = { text ->
         container.pendingTranslateDraft.value = text
@@ -154,36 +211,12 @@ fun OfflineAiRoot(
             },
             bottomBar = {
                 if (showBottomBar) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 2.dp
-                    ) {
-                        MainBottomTabs.forEach { tab ->
-                            val selected = currentRoute == tab.routePattern
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateToTab(tab.navigateRoute) },
-                                icon = { Icon(imageVector = tab.icon, contentDescription = tab.labelFa) },
-                                label = {
-                                    Text(
-                                        text = tab.labelFa,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.secondary,
-                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    unselectedIconColor = LocalExtendedColors.current.textMuted,
-                                    unselectedTextColor = LocalExtendedColors.current.textMuted
-                                )
-                            )
-                        }
-                    }
+                    com.offlineai.app.ui.components.ShardyFloatingBottomBar(
+                        tabs = MainBottomTabs,
+                        currentRoute = normalizedTabRoute,
+                        onSelectTab = { tab -> navigateToTab(tab.navigateRoute) },
+                        onOpenSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) { launchSingleTop = true } }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -219,8 +252,18 @@ fun OfflineAiRoot(
                     preferencesRepository = container.preferencesRepository,
                     onOpenRecord = { navController.navigate(NavRoutes.RECORD) },
                     onOpenFile = { navController.navigate(NavRoutes.FILE) },
-                    onOpenChatOffline = { navController.navigate(NavRoutes.chat(mode = "OFFLINE")) },
-                    onOpenChatOnline = { navController.navigate(NavRoutes.chat(mode = "ONLINE")) },
+                    onOpenChatOffline = {
+                        container.activeChatModeName.value = "OFFLINE"
+                        navController.navigate(NavRoutes.chat(sessionId = container.activeChatSessionId.value, mode = "OFFLINE")) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenChatOnline = {
+                        container.activeChatModeName.value = "ONLINE"
+                        navController.navigate(NavRoutes.chat(sessionId = container.activeChatSessionId.value, mode = "ONLINE")) {
+                            launchSingleTop = true
+                        }
+                    },
                     onOpenAgent = { navigateToTab(NavRoutes.AGENT) },
                     onOpenMinecraftSkin = { navController.navigate(NavRoutes.MINECRAFT_SKIN) },
                     onOpenTranslate = { navController.navigate(NavRoutes.TRANSLATE) },
@@ -231,6 +274,7 @@ fun OfflineAiRoot(
                     onOpenTts = { navController.navigate(NavRoutes.TTS) },
                     onOpenSemanticSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) },
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenMonitor = { navController.navigate(NavRoutes.MONITOR) },
                     onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
                     onShowMessage = showMessage
                 )
@@ -250,7 +294,8 @@ fun OfflineAiRoot(
                 )
             ) { entry ->
                 val sessionId = entry.arguments?.getLong("sessionId")?.takeIf { it > 0L }
-                val modeArg = entry.arguments?.getString("mode")
+                    ?: container.activeChatSessionId.value
+                val modeArg = entry.arguments?.getString("mode") ?: container.activeChatModeName.value
                 val initialMode = if (sessionId != null) null else ChatMode.fromDb(modeArg)
                 val pendingDraft by container.pendingChatDraft.collectAsState()
                 ChatScreen(
@@ -273,7 +318,9 @@ fun OfflineAiRoot(
                     onBack = { navController.popBackStack() },
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
-                    onShowMessage = showMessage
+                    onShowMessage = showMessage,
+                    onSessionChanged = { sid -> container.activeChatSessionId.value = sid },
+                    onModeChanged = { m -> container.activeChatModeName.value = m }
                 )
             }
 
@@ -301,7 +348,10 @@ fun OfflineAiRoot(
                     historyRepository = container.historyRepository,
                     chatRepository = container.chatRepository,
                     onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
-                    onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId = sessionId)) },
+                    onOpenChatSession = { sessionId ->
+                        container.activeChatSessionId.value = sessionId
+                        navController.navigate(NavRoutes.chat(sessionId = sessionId))
+                    },
                     onOpenSemanticSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) },
                     onShowMessage = showMessage
                 )
@@ -315,11 +365,21 @@ fun OfflineAiRoot(
                     embeddingCacheDao = container.embeddingCacheDao,
                     modelManager = container.modelManager,
                     tokenStore = container.secureTokenStore,
+                    onlineSttClient = container.onlineSttClient,
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenMonitor = { navController.navigate(NavRoutes.MONITOR) },
                     onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
                     onOpenVoiceLexicon = { navController.navigate(NavRoutes.VOICE_LEXICON) },
                     onOpenAbout = { navController.navigate(NavRoutes.ABOUT) },
                     onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.MONITOR) {
+                com.offlineai.app.ui.screens.monitor.LiveMonitorScreen(
+                    sampler = container.liveMonitor,
+                    modelManager = container.modelManager,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -350,7 +410,10 @@ fun OfflineAiRoot(
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
-                    onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) }
+                    onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
+                    onlineSttClient = container.onlineSttClient,
+                    preferencesRepository = container.preferencesRepository,
+                    tokenStore = container.secureTokenStore
                 )
             }
 

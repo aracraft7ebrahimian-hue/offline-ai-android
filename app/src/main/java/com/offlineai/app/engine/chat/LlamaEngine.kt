@@ -36,7 +36,8 @@ class IncompleteModelException(messageFa: String) : IllegalStateException(messag
  */
 class LlamaEngine(
     private val context: Context,
-    private val modelManager: ModelManager
+    private val modelManager: ModelManager,
+    private val liveMonitor: com.offlineai.app.core.monitor.LiveSystemMonitorSampler? = null
 ) : AiEngine {
 
     companion object {
@@ -166,6 +167,13 @@ class LlamaEngine(
         loadedProfile = profile
         loadedModelPath = modelFile.absolutePath
         loadedModelId = activeId
+        liveMonitor?.updateEngineState(
+            loadedModelRamBytes = modelFile.length(),
+            activeChatModelName = modelManager.activeChatTierLabelFa(),
+            statusFa = "فعال در حافظه",
+            statusEn = "Loaded in RAM",
+            statusAr = "نشط في الذاكرة"
+        )
     }
 
     fun requestStop() {
@@ -266,9 +274,12 @@ class LlamaEngine(
         onTokenChunk: (String) -> Unit
     ): GenerationOutcome {
         val promptBytes = prompt.toByteArray(Charsets.UTF_8)
+        var tokenCount = 0
+        val startNs = System.nanoTime()
         val callback = object : LlamaTokenCallback {
             override fun onToken(utf8Bytes: ByteArray): Boolean {
                 if (utf8Bytes.isNotEmpty()) {
+                    tokenCount++
                     onTokenChunk(String(utf8Bytes, Charsets.UTF_8))
                 }
                 return true
@@ -284,6 +295,11 @@ class LlamaEngine(
             repeatPenalty = 1.12f,
             callback = callback
         )
+
+        val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0f).coerceAtLeast(0.05f)
+        if (tokenCount > 0) {
+            liveMonitor?.recordChatBenchmark(tokenCount / elapsedSec, modelManager.activeChatTierLabelFa())
+        }
 
         return when (code) {
             0 -> GenerationOutcome.COMPLETED
@@ -301,6 +317,12 @@ class LlamaEngine(
         loadedProfile = null
         loadedModelPath = null
         loadedModelId = null
+        liveMonitor?.updateEngineState(
+            loadedModelRamBytes = 0L,
+            statusFa = "آماده (در حال استراحت)",
+            statusEn = "Idle (Ready)",
+            statusAr = "جاهز (في وضع السكون)"
+        )
         if (h != 0L) {
             LlamaNative.nativeRequestStop(h)
             LlamaNative.nativeFree(h)
@@ -318,6 +340,12 @@ class LlamaEngine(
             loadedProfile = null
             loadedModelPath = null
             loadedModelId = null
+            liveMonitor?.updateEngineState(
+                loadedModelRamBytes = 0L,
+                statusFa = "آماده (در حال استراحت)",
+                statusEn = "Idle (Ready)",
+                statusAr = "جاهز (في وضع السكون)"
+            )
             if (h != 0L) {
                 runCatching { LlamaNative.nativeFree(h) }
             }
