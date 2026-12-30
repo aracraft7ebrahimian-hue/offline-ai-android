@@ -48,7 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.offlineai.app.core.format.PersianFormat
 import com.offlineai.app.core.network.ConnectivityObserver
 import com.offlineai.app.core.storage.history.HistoryRepository
-import com.offlineai.app.engine.asr.TinyAsrEngine
+import com.offlineai.app.engine.asr.MultiModelFileAsr
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.PersianAsrModelModule
@@ -69,7 +69,7 @@ import com.offlineai.app.ui.theme.StatusSuccess
 fun FileScreen(
     modelManager: ModelManager,
     connectivityObserver: ConnectivityObserver,
-    engine: TinyAsrEngine,
+    engine: MultiModelFileAsr,
     historyRepository: HistoryRepository,
     outputFontSizeSp: Float,
     onBack: () -> Unit,
@@ -83,8 +83,7 @@ fun FileScreen(
     val uiState by vm.uiState.collectAsState()
     val modelStatuses by modelManager.statuses.collectAsState()
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
-    val isAsrReady = modelStatuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
-        modelStatuses[SileroVadModelModule.id] is ModelStatus.Ready
+    val isAsrReady = modelManager.isAnyAsrReady()
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()

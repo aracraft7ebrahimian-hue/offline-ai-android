@@ -77,6 +77,7 @@ import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.OfflineChatModelModule
 import com.offlineai.app.model.modules.OfflineOcrModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.PersianTtsModelModule
 import com.offlineai.app.model.modules.SemanticEmbeddingModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
 import com.offlineai.app.ui.components.FloatingVoiceToggleCard
@@ -131,9 +132,10 @@ fun HomeScreen(
 
     val isAsrReady = statuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
         statuses[SileroVadModelModule.id] is ModelStatus.Ready
-    val isChatReady = statuses[OfflineChatModelModule.id] is ModelStatus.Ready
+    val isChatReady = modelManager.isOfflineChatReady()
     val isOcrReady = statuses[OfflineOcrModelModule.id] is ModelStatus.Ready
     val isEmbReady = statuses[SemanticEmbeddingModelModule.id] is ModelStatus.Ready
+    val isTtsReady = statuses[PersianTtsModelModule.id] is ModelStatus.Ready
     val readyModulesCount = statuses.values.count { it is ModelStatus.Ready }
 
     val extended = LocalExtendedColors.current
@@ -169,7 +171,7 @@ fun HomeScreen(
                     Text(
                         text = AppConfig.APP_BRAND_EN,
                         style = MaterialTheme.typography.headlineLarge.copy(
-                            brush = if (extended.isDark) BrandGradientDiagonal else Brush.horizontalGradient(
+                            brush = if (extended.isDark) extended.accentBrush else Brush.horizontalGradient(
                                 listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary)
                             )
                         ),
@@ -435,6 +437,7 @@ fun HomeScreen(
             FloatingVoiceToggleCard(
                 modelManager = modelManager,
                 deliveryMode = prefs.floatingSettings.deliveryMode,
+                visibilityMode = prefs.floatingSettings.visibilityMode,
                 onOpenModels = onOpenModels,
                 onShowMessage = onShowMessage
             )
@@ -672,9 +675,9 @@ fun HomeScreen(
                         .fillMaxHeight()
                 )
                 BentoMiniDockTile(
-                    title = "متن به صدا",
-                    badge = "آماده",
-                    badgeColor = extended.statusSuccessText,
+                    title = "صدای شاردی",
+                    badge = if (isTtsReady) "آماده" else "دانلود",
+                    badgeColor = if (isTtsReady) extended.statusSuccessText else extended.statusWarningText,
                     icon = Icons.Outlined.RecordVoiceOver,
                     iconTint = MaterialTheme.colorScheme.secondary,
                     onClick = onOpenTts,
@@ -865,14 +868,17 @@ private fun StylizedWaveBars(
     modifier: Modifier = Modifier,
     isDark: Boolean
 ) {
+    val startColor = MaterialTheme.colorScheme.primary
+    val midColor = MaterialTheme.colorScheme.secondary
+    val endColor = MaterialTheme.colorScheme.tertiary
     val heights = listOf(0.32f, 0.65f, 0.92f, 0.54f, 0.84f, 1.0f, 0.48f, 0.78f, 0.62f, 0.90f, 0.44f, 0.70f, 0.36f)
     Canvas(modifier = modifier) {
         val gap = 4.dp.toPx()
         val barWidth = ((size.width - gap * (heights.size - 1)) / heights.size).coerceAtLeast(3.dp.toPx())
         val centerY = size.height / 2f
         val brush = Brush.horizontalGradient(
-            if (isDark) listOf(BrandCyan, BrandBlue, BrandViolet)
-            else listOf(Color(0xFF0E7490), BrandBlue, Color(0xFF7E22CE))
+            if (isDark) listOf(startColor, midColor, endColor)
+            else listOf(startColor, midColor, startColor.copy(alpha = 0.85f))
         )
         heights.forEachIndexed { idx, factor ->
             val h = (size.height * factor).coerceAtLeast(4.dp.toPx())

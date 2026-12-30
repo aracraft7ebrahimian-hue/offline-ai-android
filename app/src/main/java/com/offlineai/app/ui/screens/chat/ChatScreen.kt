@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -51,6 +53,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
@@ -59,6 +63,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -122,8 +127,9 @@ import com.offlineai.app.core.storage.chat.ChatRepository
 import com.offlineai.app.core.storage.chat.ChatSessionEntity
 import com.offlineai.app.engine.asr.AudioRecorder
 import com.offlineai.app.engine.asr.TinyAsrEngine
-import com.offlineai.app.engine.chat.AndroidTtsSpeaker
+import com.offlineai.app.engine.tts.ShardyTtsController
 import com.offlineai.app.engine.chat.LlamaEngine
+import com.offlineai.app.engine.chat.ThinkingReplyParser
 import com.offlineai.app.engine.chat.ShardyOnlineClient
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
@@ -182,7 +188,7 @@ fun ChatScreen(
     tinyAsrEngine: TinyAsrEngine,
     audioRecorder: AudioRecorder,
     chatRepository: ChatRepository,
-    ttsSpeaker: AndroidTtsSpeaker,
+    ttsSpeaker: ShardyTtsController,
     initialSessionId: Long?,
     initialMode: ChatMode?,
     initialDraftText: String?,
@@ -218,8 +224,10 @@ fun ChatScreen(
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
     val speakingMsgId by ttsSpeaker.speakingMessageId.collectAsState()
 
-    val chatModelStatus = modelStatuses[OfflineChatModelModule.id] ?: ModelStatus.NotDownloaded
-    val isOfflineModelReady = chatModelStatus is ModelStatus.Ready
+    val activeChatId by modelManager.selectedChatModelId.collectAsState()
+    val chatModelStatus = modelStatuses[activeChatId] ?: modelStatuses[OfflineChatModelModule.id] ?: ModelStatus.NotDownloaded
+    val isOfflineModelReady = modelManager.isOfflineChatReady()
+    val activeChatTierLabel = modelManager.activeChatTierLabelFa()
 
     var showHistorySheet by remember { mutableStateOf(false) }
     var editingMessageText by remember { mutableStateOf<String?>(null) }
@@ -306,7 +314,7 @@ fun ChatScreen(
                 uiState.engineState == ChatEngineState.GENERATING -> "شاردی در حال نوشتن پاسخ..."
                 else -> {
                     val ctx = uiState.memoryProfile?.contextTokens ?: 2048
-                    "کاملاً روی گوشی • حافظه گفتگو ${PersianFormat.number(ctx)} توکن"
+                    "مدل $activeChatTierLabel • کاملاً روی گوشی (${PersianFormat.number(ctx)} توکن)"
                 }
             },
             onBack = if (showBackButton) onBack else null,
@@ -630,21 +638,29 @@ fun ChatScreen(
                         isSpeaking = speakingMsgId == msg.id,
                         outputFontSizeSp = outputFontSizeSp,
                         onCopy = {
+                            val cleanCopy = ThinkingReplyParser.stripThinking(displayContent)
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Shardy Chat", displayContent))
+                            cm.setPrimaryClip(ClipData.newPlainText("Shardy Chat", cleanCopy))
                             onShowMessage("متن پاسخ کپی شد.")
                         },
                         onShare = {
+                            val cleanShare = ThinkingReplyParser.stripThinking(displayContent)
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, displayContent)
+                                putExtra(Intent.EXTRA_TEXT, cleanShare)
                             }
                             context.startActivity(Intent.createChooser(shareIntent, "اشتراک‌گذاری پاسخ"))
                         },
                         onSpeakToggle = {
-                            ttsSpeaker.speak(msg.id, displayContent, prefs.ttsSpeed) { err ->
-                                onShowMessage(err)
-                            }
+                            val cleanSpeak = ThinkingReplyParser.stripThinking(displayContent)
+                            ttsSpeaker.speak(
+                                messageId = msg.id,
+                                text = cleanSpeak,
+                                rate = prefs.ttsSpeed,
+                                saveToHistory = true,
+                                onModelMissing = onOpenModels,
+                                onError = onShowMessage
+                            )
                         },
                         onEditUserMessage = { editingMessageText = msg.content },
                         onRegenerate = {
@@ -1271,7 +1287,62 @@ private fun ChatBubbleItem(
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (displayContent.isEmpty() && isStreaming) {
+                val parsed = remember(displayContent, isStreaming, isUser) {
+                    if (isUser) {
+                        com.offlineai.app.engine.chat.ParsedAssistantReply(null, displayContent, false)
+                    } else {
+                        ThinkingReplyParser.parse(displayContent, isStreaming = isStreaming)
+                    }
+                }
+                var showThinking by remember(message.id) { mutableStateOf(false) }
+
+                if (!isUser && !parsed.thinkingText.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = { showThinking = !showThinking },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Psychology,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showThinking) "پنهان کردن فکر" else "نمایش فکر",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (showThinking) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showThinking) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, extended.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = parsed.thinkingText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    lineHeight = 20.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+
+                if ((parsed.finalAnswer.isEmpty() && isStreaming) || parsed.isStillThinking) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ShardyMorphLoadingIndicator(
                             size = 18.dp,
@@ -1279,14 +1350,14 @@ private fun ChatBubbleItem(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "شاردی در حال نگارش پاسخ...",
+                            text = if (parsed.isStillThinking) "شاردی در حال فکر کردن و تحلیل..." else "شاردی در حال نگارش پاسخ...",
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.textMuted
                         )
                     }
                 } else {
                     Text(
-                        text = if (isStreaming) "$displayContent ▍" else displayContent,
+                        text = if (isStreaming) "${parsed.finalAnswer} ▍" else parsed.finalAnswer,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = outputFontSizeSp.sp,
                             lineHeight = (outputFontSizeSp * 1.55f).sp
@@ -1305,6 +1376,12 @@ private fun ChatBubbleItem(
                     if (!isStreaming && displayContent.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (isUser) {
+                                SmallBubbleIcon(
+                                    icon = if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
+                                    contentDescription = if (isSpeaking) "توقف خواندن" else "خواندن پیام",
+                                    tint = if (isSpeaking) extended.statusErrorText else MaterialTheme.colorScheme.primary,
+                                    onClick = onSpeakToggle
+                                )
                                 SmallBubbleIcon(Icons.Outlined.ContentCopy, "کپی پیام", extended.textMuted, onCopy)
                                 if (isLastUserMessage && !isBusy) {
                                     SmallBubbleIcon(Icons.Outlined.Edit, "ویرایش پیام", MaterialTheme.colorScheme.primary, onEditUserMessage)
@@ -1313,7 +1390,7 @@ private fun ChatBubbleItem(
                                 SmallBubbleIcon(
                                     icon = if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                                     contentDescription = if (isSpeaking) "توقف خواندن" else "خواندن پاسخ",
-                                    tint = if (isSpeaking) RecordCrimson else BrandTurquoise,
+                                    tint = if (isSpeaking) extended.statusErrorText else MaterialTheme.colorScheme.primary,
                                     onClick = onSpeakToggle
                                 )
                                 SmallBubbleIcon(Icons.Outlined.ContentCopy, "کپی", extended.textMuted, onCopy)
@@ -1421,7 +1498,7 @@ private fun ChatComposerBar(
                         .background(
                             when {
                                 isGenerating -> Brush.horizontalGradient(listOf(RecordCrimson, RecordCrimson))
-                                canSend -> BrandGradientHorizontal
+                                canSend -> extended.accentBrush
                                 else -> Brush.horizontalGradient(listOf(extended.surfaceHighlight, extended.surfaceHighlight))
                             }
                         )
@@ -1436,7 +1513,7 @@ private fun ChatComposerBar(
                         contentDescription = if (isGenerating) "توقف پاسخ" else "ارسال پیام",
                         tint = when {
                             isGenerating -> Color.White
-                            canSend -> Color(0xFF04131D)
+                            canSend -> MaterialTheme.colorScheme.onPrimary
                             else -> extended.textMuted
                         },
                         modifier = Modifier.size(22.dp)

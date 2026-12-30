@@ -47,23 +47,23 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.offlineai.app.R
 import com.offlineai.app.floating.FloatingDeliveryMode
+import com.offlineai.app.floating.FloatingVisibilityMode
 import com.offlineai.app.floating.FloatingVoiceService
 import com.offlineai.app.floating.ShardyTextInsertAccessibilityService
 import com.offlineai.app.model.ModelManager
-import com.offlineai.app.ui.theme.BrandCyan
-import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
 
 /**
- * Clean, zero-clipping card to toggle Shardy's Floating Voice-to-Text icon ON/OFF from both
- * HomeScreen and SettingsScreen with plain Persian Overlay & Microphone permission dialogs.
+ * Clean, zero-clipping card to toggle Shardy's Wispr-Flow-style Floating Voice-to-Text icon ON/OFF
+ * from both HomeScreen and SettingsScreen with plain Persian Overlay & Microphone permission dialogs.
  */
 @Composable
 fun FloatingVoiceToggleCard(
     modelManager: ModelManager,
-    deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
+    deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.DIRECT_INSERT,
+    visibilityMode: FloatingVisibilityMode = FloatingVisibilityMode.ONLY_WHEN_TYPING,
     onOpenModels: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -126,7 +126,6 @@ fun FloatingVoiceToggleCard(
         contentPadding = PaddingValues(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Top Row: Pure circular Shardy logo + single-line title + status pill + Switch (NO empty bars!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -135,7 +134,7 @@ fun FloatingVoiceToggleCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(BrandCyan.copy(alpha = 0.14f))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
                         .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -167,10 +166,10 @@ fun FloatingVoiceToggleCard(
                             containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
                             contentColor = if (isRunning) extended.statusSuccessText else extended.statusWarningText
                         )
-                        val modeLabel = if (deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected) {
-                            "درج مستقیم"
-                        } else {
-                            "کپی خودکار"
+                        val modeLabel = when {
+                            visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING -> "فقط موقع نوشتن"
+                            deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected -> "درج مستقیم"
+                            else -> "نمایش همیشه"
                         }
                         StatusPill(
                             text = modeLabel,
@@ -210,14 +209,14 @@ fun FloatingVoiceToggleCard(
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = BrandTurquoise
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }
 
             // Full readable description (never truncated or hidden under Switch!)
             Text(
-                text = "روی هر برنامه ضربه بزنید، صحبت کنید و با دکمه «قطع و درج»، متن تمیزشده فارسی را مستقیم سر نشانگر بنویسید یا کپی کنید.",
+                text = "حباب کوچک و مینیمال که فقط هنگام نوشتن در کادر متن ظاهر می‌شود؛ با یک ضربه ضبط می‌کند و با «قطع و درج» مستقیم سر نشانگر می‌نویسد.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

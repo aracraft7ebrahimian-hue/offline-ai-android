@@ -79,6 +79,7 @@ import com.offlineai.app.engine.asr.AudioFileDecoder
 import com.offlineai.app.engine.asr.AudioRecorder
 import com.offlineai.app.engine.asr.LiveAsrEvent
 import com.offlineai.app.engine.asr.SrtGenerator
+import com.offlineai.app.engine.asr.MultiModelFileAsr
 import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.asr.WordTimestamp
 import com.offlineai.app.engine.chat.LlamaEngine
@@ -113,6 +114,7 @@ fun AgentScreen(
     modelManager: ModelManager,
     llamaEngine: LlamaEngine,
     tinyAsrEngine: TinyAsrEngine,
+    fileAsr: MultiModelFileAsr? = null,
     audioRecorder: AudioRecorder,
     historyRepository: HistoryRepository,
     chatRepository: ChatRepository,
@@ -126,9 +128,8 @@ fun AgentScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelStatuses by modelManager.statuses.collectAsState()
-    val isChatReady = modelStatuses[OfflineChatModelModule.id] is ModelStatus.Ready
-    val isAsrReady = modelStatuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
-        modelStatuses[SileroVadModelModule.id] is ModelStatus.Ready
+    val isChatReady = modelManager.isOfflineChatReady()
+    val isAsrReady = modelManager.isAnyAsrReady()
 
     var selectedAgent by remember { mutableStateOf(OfflineAgentType.NOTE_AGENT) }
     var steps by remember { mutableStateOf(AgentStepTracker.initialSteps(OfflineAgentType.NOTE_AGENT)) }
@@ -396,12 +397,21 @@ fun AgentScreen(
                         currentStepIdx = 0
                         steps = AgentStepTracker.markRunning(steps, 0)
                         val meta = AudioFileDecoder.inspectMetadata(context, uri)
-                        val (segments, _) = tinyAsrEngine.transcribeAudioFile(
-                            uri = uri,
-                            knownDurationSec = meta.durationSeconds,
-                            onProgress = { _, _ -> },
-                            onSegment = {}
-                        )
+                        val (segments, _) = if (fileAsr != null) {
+                            fileAsr.transcribeAudioFile(
+                                uri = uri,
+                                knownDurationSec = meta.durationSeconds,
+                                onProgress = { _, _ -> },
+                                onSegment = {}
+                            )
+                        } else {
+                            tinyAsrEngine.transcribeAudioFile(
+                                uri = uri,
+                                knownDurationSec = meta.durationSeconds,
+                                onProgress = { _, _ -> },
+                                onSegment = {}
+                            )
+                        }
                         val fullText = segments.joinToString("\n") { it.text }.trim()
                         if (fullText.isBlank()) {
                             errorMessage = "گفتاری در فایل انتخاب‌شده تشخیص داده نشد."

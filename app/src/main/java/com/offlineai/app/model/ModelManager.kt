@@ -1,12 +1,17 @@
 package com.offlineai.app.model
 
 import android.content.Context
+import android.os.StatFs
 import com.offlineai.app.core.network.ConnectivityObserver
+import com.offlineai.app.model.modules.AccurateAsrModelModule
+import com.offlineai.app.model.modules.AccurateChatModelModule
+import com.offlineai.app.model.modules.HeavyAsrModelModule
 import com.offlineai.app.model.modules.OfflineChatModelModule
 import com.offlineai.app.model.modules.OfflineOcrModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.PersianTtsModelModule
+import com.offlineai.app.model.modules.ReasoningChatModelModule
 import com.offlineai.app.model.modules.SemanticEmbeddingModelModule
-import com.offlineai.app.model.modules.SileroVadModelModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,30 +26,58 @@ import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
+data class AccurateAsrFiles(
+    val encoder: File,
+    val decoder: File,
+    val joiner: File,
+    val tokens: File
+)
+
 /**
- * Coordinates all 5 modular offline AI models (ASR, VAD, Shardy Offline Chat, OCR, Semantic Search):
- * resumable download with live speed, pause/resume, file integrity check, delete, and disk accounting.
+ * Coordinates all modular offline AI packs (3 ASR tiers, 3 Offline Chat tiers, TTS, OCR, Semantic Search):
+ * - Resumable HTTP 206 downloads with live percentage, bytes, speed, pause/resume
+ * - Automatic resume when network reconnects after an unexpected disconnect
+ * - Deep SHA-256 & GGUF magic integrity verification after download
+ * - Separate active model selection for Speech-to-Text and Offline Chat with safe fallback on delete
+ * - Live accounting of occupied model storage and device free space
  */
 class ModelManager(
     context: Context,
     private val connectivityObserver: ConnectivityObserver,
-    private val onModelDeleted: (moduleId: String) -> Unit = {}
+    private val onModelDeleted: (moduleId: String) -> Unit = {},
+    private val onActiveChatChanged: (moduleId: String) -> Unit = {}
 ) {
-    val modelsRootDir: File = File(context.filesDir, "models").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    val modelsRootDir: File = File(appContext.filesDir, "models").apply { mkdirs() }
+    private val prefs = appContext.getSharedPreferences("shardy_model_selection", Context.MODE_PRIVATE)
 
-    val modules: List<AiModelModule> = listOf(
+    val asrModules: List<AiModelModule> = listOf(
         PersianAsrModelModule,
-        SileroVadModelModule,
+        AccurateAsrModelModule,
+        HeavyAsrModelModule
+    )
+
+    val chatModules: List<AiModelModule> = listOf(
         OfflineChatModelModule,
+        ReasoningChatModelModule,
+        AccurateChatModelModule
+    )
+
+    val utilityModules: List<AiModelModule> = listOf(
+        PersianTtsModelModule,
         OfflineOcrModelModule,
         SemanticEmbeddingModelModule
     )
 
+    val modules: List<AiModelModule> = asrModules + chatModules + utilityModules
+
     private val downloader = ResumableDownloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val autoResumeQueue = Collections.synchronizedSet(mutableSetOf<String>())
 
     private val _statuses = MutableStateFlow<Map<String, ModelStatus>>(emptyMap())
     val statuses: StateFlow<Map<String, ModelStatus>> = _statuses.asStateFlow()
@@ -52,13 +85,81 @@ class ModelManager(
     private val _totalOccupiedBytes = MutableStateFlow(0L)
     val totalOccupiedBytes: StateFlow<Long> = _totalOccupiedBytes.asStateFlow()
 
-    init {
-        refreshDiskStates()
+    private val _availableDeviceBytes = MutableStateFlow(0L)
+    val availableDeviceBytes: StateFlow<Long> = _availableDeviceBytes.asStateFlow()
+
+    private val _selectedAsrModelId = MutableStateFlow(
+        prefs.getString(KEY_ACTIVE_ASR, PersianAsrModelModule.id) ?: PersianAsrModelModule.id
+    )
+    val selectedAsrModelId: StateFlow<String> = _selectedAsrModelId.asStateFlow()
+
+    private val _selectedChatModelId = MutableStateFlow(
+        prefs.getString(KEY_ACTIVE_CHAT, OfflineChatModelModule.id) ?: OfflineChatModelModule.id
+    )
+    val selectedChatModelId: StateFlow<String> = _selectedChatModelId.asStateFlow()
+
+    companion object {
+        private const val KEY_ACTIVE_ASR = "active_asr_model_id"
+        private const val KEY_ACTIVE_CHAT = "active_chat_model_id"
     }
 
-    fun areAsrModelsReady(): Boolean =
-        PersianAsrModelModule.isReadyOnDisk(modelsRootDir) &&
-            SileroVadModelModule.isReadyOnDisk(modelsRootDir)
+    init {
+        refreshDiskStates()
+        reconcileActiveSelections()
+        observeNetworkForAutoResume()
+    }
+
+    private fun observeNetworkForAutoResume() {
+        scope.launch {
+            runCatching {
+                connectivityObserver.observeOnline().collect { online ->
+                    if (online) {
+                        val pending = synchronized(autoResumeQueue) { autoResumeQueue.toList() }
+                        for (id in pending) {
+                            autoResumeQueue.remove(id)
+                            startDownload(id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectAsrModel(moduleId: String): Boolean {
+        val mod = asrModules.find { it.id == moduleId } ?: return false
+        if (!mod.isReadyOnDisk(modelsRootDir)) return false
+        _selectedAsrModelId.value = moduleId
+        prefs.edit().putString(KEY_ACTIVE_ASR, moduleId).apply()
+        return true
+    }
+
+    fun selectChatModel(moduleId: String): Boolean {
+        val mod = chatModules.find { it.id == moduleId } ?: return false
+        if (!mod.isReadyOnDisk(modelsRootDir)) return false
+        val changed = _selectedChatModelId.value != moduleId
+        _selectedChatModelId.value = moduleId
+        prefs.edit().putString(KEY_ACTIVE_CHAT, moduleId).apply()
+        if (changed) onActiveChatChanged(moduleId)
+        return true
+    }
+
+    private fun reconcileActiveSelections() {
+        val curAsr = asrModules.find { it.id == _selectedAsrModelId.value }
+        if (curAsr == null || !curAsr.isReadyOnDisk(modelsRootDir)) {
+            val fallback = asrModules.firstOrNull { it.isReadyOnDisk(modelsRootDir) } ?: PersianAsrModelModule
+            _selectedAsrModelId.value = fallback.id
+            prefs.edit().putString(KEY_ACTIVE_ASR, fallback.id).apply()
+        }
+
+        val curChat = chatModules.find { it.id == _selectedChatModelId.value }
+        if (curChat == null || !curChat.isReadyOnDisk(modelsRootDir)) {
+            val fallback = chatModules.firstOrNull { it.isReadyOnDisk(modelsRootDir) } ?: OfflineChatModelModule
+            val changed = _selectedChatModelId.value != fallback.id
+            _selectedChatModelId.value = fallback.id
+            prefs.edit().putString(KEY_ACTIVE_CHAT, fallback.id).apply()
+            if (changed) onActiveChatChanged(fallback.id)
+        }
+    }
 
     fun refreshDiskStates() {
         val updated = LinkedHashMap<String, ModelStatus>(modules.size)
@@ -81,7 +182,7 @@ class ModelManager(
                         ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir), verifiedHealthy = true)
                     } else {
                         ModelStatus.Error(
-                            messageFa = "فایل این مدل ناقص یا آسیب‌دیده است. لطفاً آن را حذف و دوباره دانلود کنید.",
+                            messageFa = "فایل این بسته ناقص یا آسیب‌دیده است. لطفاً آن را حذف و دوباره دانلود کنید.",
                             downloadedBytes = 0L,
                             totalBytes = module.downloadSizeBytes
                         )
@@ -99,7 +200,12 @@ class ModelManager(
         }
         _statuses.value = updated
         _totalOccupiedBytes.value = totalBytes
+        _availableDeviceBytes.value = queryAvailableFreeBytes()
     }
+
+    fun queryAvailableFreeBytes(): Long = runCatching {
+        StatFs(modelsRootDir.absolutePath).availableBytes
+    }.getOrDefault(0L)
 
     fun verifyModelIntegrity(moduleId: String): Boolean {
         val module = modules.find { it.id == moduleId } ?: return false
@@ -119,33 +225,100 @@ class ModelManager(
         return ok
     }
 
-    fun isPersianAsrReady(): Boolean =
-        PersianAsrModelModule.isReadyOnDisk(modelsRootDir) &&
-            SileroVadModelModule.isReadyOnDisk(modelsRootDir)
+    // -------------------------------------------------------------------------
+    // ASR accessors (Floating/Live always uses Fast; File/Subtitle uses active)
+    // -------------------------------------------------------------------------
+
+    /** True when the Fast ASR pack (for Floating Voice Icon & Live Recording) is ready. */
+    fun areAsrModelsReady(): Boolean = PersianAsrModelModule.isReadyOnDisk(modelsRootDir)
+    fun isPersianAsrReady(): Boolean = areAsrModelsReady()
+
+    /** True when ANY of the 3 ASR packs (Fast, Accurate, Heavy) is downloaded for File/Subtitle. */
+    fun isAnyAsrReady(): Boolean = asrModules.any { it.isReadyOnDisk(modelsRootDir) }
+
+    fun resolveEffectiveFileAsrModelId(): String? {
+        val sel = asrModules.find { it.id == _selectedAsrModelId.value }
+        if (sel != null && sel.isReadyOnDisk(modelsRootDir)) return sel.id
+        return asrModules.firstOrNull { it.isReadyOnDisk(modelsRootDir) }?.id
+    }
+
+    fun activeAsrTierLabelFa(): String {
+        val id = resolveEffectiveFileAsrModelId() ?: _selectedAsrModelId.value
+        return asrModules.find { it.id == id }?.shortTierFa ?: "سریع"
+    }
 
     fun persianAsrFile(): File? =
-        PersianAsrModelModule.primaryFile(modelsRootDir)?.takeIf { it.exists() }
+        PersianAsrModelModule.artifacts.firstOrNull()
+            ?.resolveFinalFile(PersianAsrModelModule.moduleDir(modelsRootDir))
+            ?.takeIf { it.exists() }
 
     fun sileroVadFile(): File? =
-        SileroVadModelModule.primaryFile(modelsRootDir)?.takeIf { it.exists() }
+        PersianAsrModelModule.artifacts.getOrNull(1)
+            ?.resolveFinalFile(PersianAsrModelModule.moduleDir(modelsRootDir))
+            ?.takeIf { it.exists() }
 
-    fun isOfflineChatReady(): Boolean =
-        OfflineChatModelModule.isReadyOnDisk(modelsRootDir)
+    fun accurateAsrFiles(): AccurateAsrFiles? {
+        if (!AccurateAsrModelModule.isReadyOnDisk(modelsRootDir)) return null
+        val dir = AccurateAsrModelModule.moduleDir(modelsRootDir)
+        val enc = AccurateAsrModelModule.artifacts[0].resolveFinalFile(dir)
+        val dec = AccurateAsrModelModule.artifacts[1].resolveFinalFile(dir)
+        val joi = AccurateAsrModelModule.artifacts[2].resolveFinalFile(dir)
+        val tok = AccurateAsrModelModule.artifacts[3].resolveFinalFile(dir)
+        return if (enc.exists() && dec.exists() && joi.exists() && tok.exists()) {
+            AccurateAsrFiles(enc, dec, joi, tok)
+        } else null
+    }
 
-    fun offlineChatModelFile(): File? =
-        OfflineChatModelModule.primaryFile(modelsRootDir)
-            ?.takeIf { OfflineChatModelModule.isReadyOnDisk(modelsRootDir) }
+    fun heavyAsrFile(): File? =
+        HeavyAsrModelModule.primaryFile(modelsRootDir)
+            ?.takeIf { HeavyAsrModelModule.isReadyOnDisk(modelsRootDir) }
 
-    fun isOfflineOcrReady(): Boolean =
-        OfflineOcrModelModule.isReadyOnDisk(modelsRootDir)
+    // -------------------------------------------------------------------------
+    // Offline Chat accessors (Fast / Reasoning / Accurate)
+    // -------------------------------------------------------------------------
 
-    /** Parent folder containing `tessdata/fas.traineddata` and `tessdata/eng.traineddata`. */
+    fun isOfflineChatReady(): Boolean = chatModules.any { it.isReadyOnDisk(modelsRootDir) }
+
+    fun resolveEffectiveChatModelId(): String? {
+        val sel = chatModules.find { it.id == _selectedChatModelId.value }
+        if (sel != null && sel.isReadyOnDisk(modelsRootDir)) return sel.id
+        return chatModules.firstOrNull { it.isReadyOnDisk(modelsRootDir) }?.id
+    }
+
+    fun activeChatTierLabelFa(): String {
+        val id = resolveEffectiveChatModelId() ?: _selectedChatModelId.value
+        return chatModules.find { it.id == id }?.shortTierFa ?: "سریع"
+    }
+
+    fun offlineChatModelFile(): File? {
+        val id = resolveEffectiveChatModelId() ?: return null
+        val mod = chatModules.find { it.id == id } ?: return null
+        return mod.primaryFile(modelsRootDir)?.takeIf { it.exists() }
+    }
+
+    // -------------------------------------------------------------------------
+    // Utility accessors (TTS, OCR, Semantic Search)
+    // -------------------------------------------------------------------------
+
+    fun isPersianTtsReady(): Boolean = PersianTtsModelModule.isReadyOnDisk(modelsRootDir)
+
+    fun persianTtsOnnxFile(): File? {
+        val dir = PersianTtsModelModule.moduleDir(modelsRootDir)
+        return PersianTtsModelModule.artifacts.firstOrNull()?.resolveFinalFile(dir)?.takeIf { it.exists() }
+    }
+
+    fun persianTtsConfigFile(): File? {
+        val dir = PersianTtsModelModule.moduleDir(modelsRootDir)
+        return PersianTtsModelModule.artifacts.getOrNull(1)?.resolveFinalFile(dir)?.takeIf { it.exists() }
+    }
+
+    fun isOfflineOcrReady(): Boolean = OfflineOcrModelModule.isReadyOnDisk(modelsRootDir)
+
     fun ocrDataParentDir(): File? =
         OfflineOcrModelModule.moduleDir(modelsRootDir)
             .takeIf { OfflineOcrModelModule.isReadyOnDisk(modelsRootDir) }
 
-    fun isSemanticEmbeddingReady(): Boolean =
-        SemanticEmbeddingModelModule.isReadyOnDisk(modelsRootDir)
+    fun isSemanticEmbeddingReady(): Boolean = SemanticEmbeddingModelModule.isReadyOnDisk(modelsRootDir)
 
     fun semanticEmbeddingFile(): File? =
         SemanticEmbeddingModelModule.primaryFile(modelsRootDir)
@@ -155,32 +328,53 @@ class ModelManager(
         if (!PersianAsrModelModule.isReadyOnDisk(modelsRootDir)) {
             startDownload(PersianAsrModelModule.id)
         }
-        if (!SileroVadModelModule.isReadyOnDisk(modelsRootDir)) {
-            startDownload(SileroVadModelModule.id)
-        }
     }
+
+    // -------------------------------------------------------------------------
+    // Download, Pause, Auto-Resume & Delete
+    // -------------------------------------------------------------------------
 
     fun startDownload(moduleId: String) {
         val module = modules.find { it.id == moduleId } ?: return
         if (module.isComingSoon || module.artifacts.isEmpty()) return
         if (module.verifyIntegrity(modelsRootDir)) {
             refreshDiskStates()
+            reconcileActiveSelections()
             return
         }
         if (activeJobs[moduleId]?.isActive == true) return
 
         if (!connectivityObserver.isOnline()) {
+            autoResumeQueue.add(moduleId)
             val partial = module.partialDownloadBytes(modelsRootDir)
             updateStatus(
                 moduleId,
                 ModelStatus.Error(
-                    messageFa = "اتصال اینترنت برقرار نیست. فقط برای دانلود مدل به اینترنت نیاز است؛ پس از دانلود همه‌چیز کاملاً آفلاین کار می‌کند.",
+                    messageFa = "اتصال اینترنت قطع است. به‌محض وصل شدن اینترنت، دانلود به‌صورت خودکار ادامه پیدا می‌کند.",
                     downloadedBytes = partial,
                     totalBytes = module.downloadSizeBytes
                 )
             )
             return
         }
+
+        // Pre-flight storage check with friendly Persian error
+        val freeBytes = queryAvailableFreeBytes()
+        val partialAlready = module.partialDownloadBytes(modelsRootDir)
+        val neededBytes = (module.downloadSizeBytes - partialAlready).coerceAtLeast(0L) + 64L * 1024L * 1024L
+        if (freeBytes > 0L && freeBytes < neededBytes) {
+            updateStatus(
+                moduleId,
+                ModelStatus.Error(
+                    messageFa = "فضای خالی گوشی برای دانلود این بسته کافی نیست. لطفاً بخشی از حافظه را خالی کرده و دوباره تلاش کنید.",
+                    downloadedBytes = partialAlready,
+                    totalBytes = module.downloadSizeBytes
+                )
+            )
+            return
+        }
+
+        autoResumeQueue.remove(moduleId)
 
         val job = scope.launch {
             val moduleDir = module.moduleDir(modelsRootDir).apply { mkdirs() }
@@ -190,9 +384,11 @@ class ModelManager(
 
                 for (artifact in module.artifacts) {
                     val existingFinal = artifact.resolveFinalFile(moduleDir)
-                    val minValid = if (artifact.expectedUncompressedBytes > 10_000_000L) {
-                        (artifact.expectedUncompressedBytes * 95L) / 100L
-                    } else 1024L
+                    val minValid = when {
+                        artifact.expectedUncompressedBytes > 10_000_000L -> (artifact.expectedUncompressedBytes * 95L) / 100L
+                        artifact.expectedUncompressedBytes > 0L -> (artifact.expectedUncompressedBytes * 90L) / 100L
+                        else -> 1024L
+                    }
                     if (existingFinal.exists() && existingFinal.length() >= minValid) {
                         completedArtifactsBytes += artifact.expectedCompressedBytes
                         continue
@@ -222,37 +418,53 @@ class ModelManager(
                 val healthy = module.verifyIntegrity(modelsRootDir)
                 if (healthy) {
                     updateStatus(moduleId, ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir), true))
+                    // Auto-activate if no other model in that group was ready
+                    if (asrModules.any { it.id == moduleId } &&
+                        asrModules.count { it.isReadyOnDisk(modelsRootDir) } == 1
+                    ) {
+                        selectAsrModel(moduleId)
+                    }
+                    if (chatModules.any { it.id == moduleId } &&
+                        chatModules.count { it.isReadyOnDisk(modelsRootDir) } == 1
+                    ) {
+                        selectChatModel(moduleId)
+                    }
                 } else {
                     updateStatus(
                         moduleId,
                         ModelStatus.Error(
-                            messageFa = "فایل دانلودشده در بررسی سلامت تایید نشد. لطفاً دوباره دانلود کنید.",
+                            messageFa = "بررسی سلامت فایل دانلودشده ناموفق بود. لطفاً دوباره دانلود کنید.",
                             downloadedBytes = 0L,
                             totalBytes = module.downloadSizeBytes
                         )
                     )
                 }
-                recalculateTotalBytes()
+                recalculateStorage()
             } catch (_: CancellationException) {
+                autoResumeQueue.remove(moduleId)
                 val partial = module.partialDownloadBytes(modelsRootDir)
                 if (partial > 0L) {
                     updateStatus(moduleId, ModelStatus.Paused(partial, module.downloadSizeBytes))
                 } else {
                     updateStatus(moduleId, ModelStatus.NotDownloaded)
                 }
-                recalculateTotalBytes()
+                recalculateStorage()
             } catch (e: Exception) {
                 val partial = module.partialDownloadBytes(modelsRootDir)
-                val errorMessage = when (e) {
-                    is UnknownHostException ->
-                        "اتصال به سرور دانلود برقرار نشد. اینترنت خود را بررسی کنید و از همین‌جا ادامه دهید."
-                    is SocketTimeoutException ->
-                        "زمان پاسخ سرور به پایان رسید. می‌توانید دانلود را از همین‌جا ادامه دهید."
-                    is IOException ->
-                        e.message?.takeIf { it.isNotBlank() }
-                            ?: "دانلود متوقف شد. می‌توانید از همان‌جا ادامه دهید."
+                val isNetworkError = e is UnknownHostException || e is SocketTimeoutException || !connectivityObserver.isOnline()
+                if (isNetworkError) {
+                    autoResumeQueue.add(moduleId)
+                }
+                val errorMessage = when {
+                    e is UnknownHostException || !connectivityObserver.isOnline() ->
+                        "اتصال اینترنت قطع شد. پس از وصل شدن مجدد اینترنت، دانلود خودکار از همین نقطه ادامه می‌یابد."
+                    e is SocketTimeoutException ->
+                        "پاسخ سرور دانلود طول کشید. دانلود به‌صورت خودکار یا با زدن «ادامه» از همین نقطه ادامه می‌یابد."
+                    e is IOException ->
+                        e.message?.takeIf { it.isNotBlank() && !it.contains("http", ignoreCase = true) }
+                            ?: "دانلود موقتاً متوقف شد. می‌توانید از همین نقطه ادامه دهید."
                     else ->
-                        "خطای غیرمنتظره هنگام دانلود مدل. می‌توانید دوباره از همین‌جا ادامه دهید."
+                        "هنگام دانلود خطایی رخ داد. می‌توانید دوباره از همین نقطه ادامه دهید."
                 }
                 updateStatus(
                     moduleId,
@@ -262,7 +474,7 @@ class ModelManager(
                         totalBytes = module.downloadSizeBytes
                     )
                 )
-                recalculateTotalBytes()
+                recalculateStorage()
             } finally {
                 activeJobs.remove(moduleId)
             }
@@ -272,10 +484,12 @@ class ModelManager(
     }
 
     fun pauseDownload(moduleId: String) {
+        autoResumeQueue.remove(moduleId)
         activeJobs[moduleId]?.cancel()
     }
 
     fun deleteModel(moduleId: String) {
+        autoResumeQueue.remove(moduleId)
         activeJobs.remove(moduleId)?.cancel()
         onModelDeleted(moduleId)
         val dir = File(modelsRootDir, moduleId)
@@ -286,7 +500,8 @@ class ModelManager(
         if (module != null && !module.isComingSoon) {
             updateStatus(moduleId, ModelStatus.NotDownloaded)
         }
-        recalculateTotalBytes()
+        reconcileActiveSelections()
+        recalculateStorage()
     }
 
     private fun updateStatus(moduleId: String, status: ModelStatus) {
@@ -295,7 +510,8 @@ class ModelManager(
         }
     }
 
-    private fun recalculateTotalBytes() {
+    private fun recalculateStorage() {
         _totalOccupiedBytes.value = modules.sumOf { it.occupiedDiskBytes(modelsRootDir) }
+        _availableDeviceBytes.value = queryAvailableFreeBytes()
     }
 }

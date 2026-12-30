@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import com.offlineai.app.core.storage.UserPreferences
+import com.offlineai.app.ui.navigation.NavRoutes
 import com.offlineai.app.ui.navigation.OfflineAiRoot
 import com.offlineai.app.ui.theme.OfflineAiTheme
 import com.offlineai.app.widget.ShardyWidgetHelper
@@ -46,7 +47,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            OfflineAiTheme(themeMode = prefs.themeMode) {
+            OfflineAiTheme(
+                themeMode = prefs.themeMode,
+                colorPalette = prefs.colorPalette
+            ) {
                 OfflineAiRoot(
                     container = appContainer,
                     outputFontSizeSp = prefs.outputFontSizeSp
@@ -62,10 +66,36 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleWidgetIntent(intent: Intent?) {
-        val target = intent?.getStringExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE)
+        if (intent == null) return
+        val target = intent.getStringExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE)
         if (!target.isNullOrBlank()) {
+            val autoPlay = intent.getBooleanExtra("shardy_tts_autoplay", false)
+            val ttsText = intent.getStringExtra("shardy_tts_text")
+            if (!ttsText.isNullOrBlank()) {
+                appContainer.pendingTtsText.value = ttsText
+                appContainer.pendingTtsAutoPlay.value = autoPlay
+                intent.removeExtra("shardy_tts_text")
+                intent.removeExtra("shardy_tts_autoplay")
+            }
             appContainer.pendingDeepLinkRoute.value = target
             intent.removeExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE)
+            return
+        }
+
+        // Handle Android Share Sheet (ACTION_SEND) and text-selection popup (ACTION_PROCESS_TEXT)
+        val sharedText = when (intent.action) {
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            else -> null
+        }?.trim()
+
+        if (!sharedText.isNullOrEmpty()) {
+            appContainer.pendingTtsText.value = sharedText
+            appContainer.pendingTtsAutoPlay.value = true
+            appContainer.pendingDeepLinkRoute.value = NavRoutes.TTS
+            intent.action = Intent.ACTION_MAIN
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
         }
     }
 }

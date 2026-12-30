@@ -83,7 +83,7 @@ fun TextToolsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val statuses by modelManager.statuses.collectAsState()
-    val isReady = statuses[OfflineChatModelModule.id] is ModelStatus.Ready
+    val isReady = modelManager.isOfflineChatReady()
 
     var inputText by remember { mutableStateOf("") }
     var shortSummary by remember { mutableStateOf("") }

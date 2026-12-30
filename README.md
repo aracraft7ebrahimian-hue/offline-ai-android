@@ -1,4 +1,4 @@
-# Shardy (شاردی) — نسخه ۴٫۱
+# Shardy (شاردی) — نسخه ۴٫۴
 
 **دستیار هوشمند آفلاین و آنلاین فارسی برای اندروید • اوپن‌سورس (Apache 2.0)**  
 **Offline & Online Persian AI Assistant for Android • Open-Source (Apache 2.0)**
@@ -11,21 +11,38 @@
 
 ## پیش‌نمایش صفحه‌های واقعی (رندر تست خودکار)
 
-| صفحه اصلی (تاریک) | تنظیمات (تاریک) | تنظیمات (روشن) | چت شاردی | آیکون شناور و درج مستقیم |
+| آیکون شناور Wispr Flow | ۶ تم رنگی (تاریک و روشن) | تنظیمات تم بنفش | صفحه اصلی (طلایی روشن) | صفحه مدل‌ها (تاریک) |
 | :---: | :---: | :---: | :---: | :---: |
-| ![Home](docs/screenshots/01_home_bento_navy_dark.png) | ![Settings Dark](docs/screenshots/05_settings_dark_navy.png) | ![Settings Light](docs/screenshots/06_settings_light_cream.png) | ![Chat IME](docs/screenshots/08_chat_keyboard_open_ime.png) | ![Floating](docs/screenshots/11_floating_overlay_direct_insert.png) |
+| ![Wispr Flow](docs/screenshots/v44_wispr_flow_states.png) | ![6 Themes](docs/screenshots/v44_all_6_themes_dark_and_light.png) | ![Settings Violet](docs/screenshots/v44_theme_02_violet_dark.png) | ![Home Gold](docs/screenshots/v44_home_gold_light.png) | ![Models](docs/screenshots/14_models_screen_dark.png) |
 
 ---
 
+### تغییرات نسخه ۴٫۴ (Changelog)
+- **آیکون شناور هوشمند به سبک Wispr Flow:**
+  - **نمایش هوشمند (پیش‌فرض «فقط موقع نوشتن»):** آیکون فقط زمانی که کاربر داخل یک کادر متن قابل‌ویرایش (تلگرام، واتساپ، مرورگر و…) فوکوس دارد ظاهر می‌شود و بقیه وقت‌ها کاملاً پنهان (`View.GONE`) است و صفر پردازش پس‌زمینه دارد. کادرهای رمز عبور برای حریم خصوصی کاملاً نادیده گرفته می‌شوند.
+  - **حباب خیلی کوچک و مینیمال:** اندازه پیش‌فرض `۴۰dp` (قابل تنظیم از `۳۲` تا `۵۲`) با دایره لوگوی شفاف، بدون مربع تیره و حلقه رنگی هماهنگ با تم فعال.
+  - **نوار ضبط باریک بالای کیبورد:** با ضربه روی آیکون، نوار باریک و خوانا بالای کیبورد با موج صدای کوچک، متن زنده فارسی، دکمه قاب‌دار واضح **«قطع و درج»** و دکمه لغو باز می‌شود.
+  - **درج مستقیم در محل نشانگر + کپی جایگزین:** متن تمیزشده مستقیم سر کرسر درج می‌شود و در نبود کادر متن، خودکار کپی شده و پیام کوتاه **«کپی شد، بچسبان»** نمایش داده می‌شود.
+  - **ژست‌ها و تنظیمات کامل:** لمس طولانی (تاریخچه، تنظیمات، خواندن متن انتخاب‌شده، پنهان کردن)، کشیدن به لبه صفحه برای پنهان موقت با برگشت از اعلان، و تنظیمات سمت چپ/راست، نمایش همیشه یا فقط موقع نوشتن، اندازه، شفافیت و مدت سکوت اختیاری.
+- **۶ تم رنگی جدید با پیش‌نمایش زنده (تاریک و روشن):** افزودن پالت‌های **فیروزه‌ای**، **بنفش**، **طلایی**، **سبز**، **صورتی** و **مشکی خالص** با کنتراست تضمینی `۴٫۵:۱+` که رنگ اصلی، پس‌زمینه، دکمه‌ها، اسلایدرها و آیکون شناور را به‌طور آنی و بدون ری‌استارت اپ تغییر می‌دهند.
+- **بسته نصب:** [`releases/Shardy-v4.4-arm64.apk`](releases/Shardy-v4.4-arm64.apk) — حجم ۶۵٫۴۷ مگابایت (`68,649,081` بایت، امضاشده با APK Signature Scheme v2؛ صفر مدل داخلی).
+
+### تغییرات نسخه ۴٫۳ (Changelog)
+- **صدای شاردی (متن‌به‌گفتار عصبی آفلاین):** ادغام کامل مدل `Mana-Persian-Piper` (`fa_IR-mana-medium`، لایسنس MIT / دیتاست CC0، حدود ۶۰٫۶ مگابایت، اجرای آفلاین با ONNX Runtime + `espeak-ng` کم‌حجم `arm64-v8a`، بدون مدل داخلی در APK). شامل صفحه کامل با شمارنده نویسه، چسباندن/پاک کردن، پخش جمله‌به‌جمله، تنظیم سرعت `0.5x..2.0x`، ذخیره WAV و اشتراک‌گذاری، تاریخچه قابل پخش دوباره، ۳ نمونه آماده، دکمه خواندن روی همه پیام‌های چت، خواندن متن انتخاب‌شده از منوی آیکون شناور و دریافت متن از منوی اشتراک‌گذاری اندروید (`ACTION_SEND` / `ACTION_PROCESS_TEXT`).
+- **۳ مدل صوت به متن آفلاین (قابل انتخاب در صفحه مدل‌ها):**
+  - **سریع (پیش‌فرض — آیکون شناور و ضبط زنده):** `Reza2kn/Shenava-Rizeh-v1.6` (`shenava-rizeh-v1.6.tzf` + `silero_vad.onnx`، مجموعاً ۳۵٫۱ مگابایت، اجرای `tinyasr` روی رم ۴ گیگ).
+  - **دقیق (فایل صوتی، زیرنویس، مصاحبه):** `Reza2kn/Shenava-Koochik-v1.5-RNNT-sherpa-onnx` (`encoder/decoder/joiner.int8.onnx` + `tokens.txt`، ۱۳۰٫۴ مگابایت، اجرای `sherpa-onnx v2.0.4` با `nemo_transducer`).
+  - **سنگین (درس، سخنرانی، پادکست — رم ۶ گیگ+):** `Whisper Large-v3-Turbo Persian v6` (`ggml-persian-v3-turbo-v6-q5_0.bin`، ۵۴۷٫۴ مگابایت، اجرای `whisper.cpp v1.9.6` با هشدار فارسی حجم و رم قبل از دانلود).
+- **۳ مدل چت آفلاین GGUF (همه با `llama.cpp` و پاسخ جریانی با دکمه توقف):**
+  - **سریع (پیش‌فرض — رم ۴ گیگ):** `Qwen3.5-2B-Q4_K_M.gguf` (~۱٫۲۸ گیگابایت).
+  - **استدلال (ریاضی و تحلیل — رم ۴ گیگ):** `DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf` (~۱٫۱۲ گیگابایت) با مخفی‌سازی خودکار بخش `<think>` و دکمه اختیاری **«نمایش فکر»**.
+  - **دقیق (رم ۶ گیگ+):** `gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf` (~۲٫۴۴ گیگابایت، با هشدار فارسی حجم و رم قبل از دانلود).
+- **صفحه مدل‌های بازطراحی‌شده:** تفکیک واضح بخش‌های «صوت به متن»، «چت آفلاین» و «سایر ابزارها»، نمایش فضای اشغال‌شده و فضای خالی گوشی، ادامه خودکار دانلود پس از وصل شدن مجدد اینترنت، بررسی SHA-256 پس از دانلود، انتخاب مدل فعال جداگانه برای صوت و چت و عدم نمایش هیچ نام مدل شخص ثالث در رابط کاربری.
 
 ### تغییرات بازبینی سخت‌گیرانه نسخه ۴٫۱ (Changelog)
 - پیاده‌سازی کامل قوانین [`DESIGN.md`](DESIGN.md) (Material 3 Expressive، Bento Grid، حرکت فنری، لودر Morph، فونت وزیرمتن، RTL، اعداد فارسی، اهداف لمس ≥ 48dp).
 - جایگزینی تمامی `TextButton`های آزاد با دکمه‌های قاب‌دار استاندارد (`ShardyTextButton`).
-- رفع مشکلات کنتراست تم روشن در ۱۵ صفحه و کامپوننت (جایگزینی رنگ‌های ثابت `BrandCyan`/`StatusError`/`StatusWarning`/`StatusSuccess` با رنگ‌های تطبیقی `MaterialTheme.colorScheme.primary` و `LocalExtendedColors`).
-- رفع بریدگی متن دکمه «دانلود از صفحه مدل‌ها» در جستجوی معنایی و یک‌خطی‌سازی دکمه جستجوی معنایی در تاریخچه و زیرتیتر صفحه مدل‌ها.
-- رفع تداخل `imePadding` مضاعف در صفحه چت و افزودن `android:windowSoftInputMode="adjustResize"` در `AndroidManifest.xml`.
-- اصلاح آیکون‌های منسوخ (`AutoMirrored`)، پاک‌سازی لاگ‌های `.kotlin/` از مخزن و افزودن تست ماتریس ۲۰ صفحه × ۴ حالت (۹۶ اسکرین‌شات در کل).
-- **بسته نصب:** [`releases/Shardy-v4.1-arm64.apk`](releases/Shardy-v4.1-arm64.apk) — حجم ۱۸٫۵۳ مگابایت (`19,429,023` بایت) بدون مدل داخلی.
+- رفع مشکلات کنتراست تم روشن در ۱۵ صفحه و کامپوننت و رفع کامل باگ کادر پیام هنگام باز شدن کیبورد (`adjustResize` + `imePadding`).
 
 ---
 
@@ -40,7 +57,7 @@
 
 ---
 
-## قابلیت‌های کامل نسخه ۴٫۱
+## قابلیت‌های کامل نسخه ۴٫۳
 
 ### آیکون شناور حرفه‌ای صدا به متن (روی همه برنامه‌ها)
 - **طراحی شفاف و دایره‌ای:** فقط دایره لوگوی شاردی با لبه کاملاً شفاف (بدون مربع تیره)، کشیدن روان و چسبیدن به لبه صفحه، پنهان موقت با کشیدن روی علامت `×` پایین صفحه (قابل بازگشت از اعلان) و منوی نگه داشتن طولانی (باز کردن شاردی، تاریخچه، تنظیمات، بستن آیکون).
@@ -94,7 +111,7 @@
 **Shardy** is an open-source (**Apache 2.0**) Persian-first Android AI assistant built for everyday **4–6 GB RAM** phones (`arm64-v8a`, API 26+). All offline models are downloaded on demand with resumable HTTP Range downloads — **zero models are bundled inside the APK**.
 
 ### Installation
-Download the signed, R8-verified Release APK from [GitHub Releases](https://github.com/aracraft7ebrahimian-hue/offline-ai-android/releases) (`releases/Shardy-v4.1-arm64.apk`, **18.53 MiB** without models).
+Download the signed, R8-verified Release APK from [GitHub Releases](https://github.com/aracraft7ebrahimian-hue/offline-ai-android/releases) (`releases/Shardy-v4.3-arm64.apk`, **18.53 MiB** without models).
 
 ### Build from Source
 **Prerequisites:** JDK 17, Android SDK 35 (and Android NDK r28 + Rust + CMake only if rebuilding `.so` native libraries).

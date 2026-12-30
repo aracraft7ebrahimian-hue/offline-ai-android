@@ -44,9 +44,11 @@ class ResumableDownloader {
         }
 
         val finalFile = artifact.resolveFinalFile(moduleDir)
-        val minExpected = if (artifact.expectedUncompressedBytes > 10_000_000L) {
-            (artifact.expectedUncompressedBytes * 95L) / 100L
-        } else 1024L
+        val minExpected = when {
+            artifact.expectedUncompressedBytes > 10_000_000L -> (artifact.expectedUncompressedBytes * 95L) / 100L
+            artifact.expectedUncompressedBytes > 0L -> (artifact.expectedUncompressedBytes * 90L) / 100L
+            else -> 1024L
+        }
         if (finalFile.exists() && finalFile.length() >= minExpected) {
             return@withContext finalFile
         }
@@ -201,10 +203,25 @@ class ResumableDownloader {
             }
         }
 
+        // Verify optional SHA-256 checksum before committing
+        val expectedSha = artifact.expectedSha256
+        if (!expectedSha.isNullOrEmpty()) {
+            val actualSha = computeFileSha256(tempFile)
+            if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                tempFile.delete()
+                partFile.delete()
+                File(targetDir, "${artifact.finalFileName}.sha256").delete()
+                throw IOException("بررسی اصالت فایل دانلودشده ناموفق بود. لطفاً دوباره دانلود کنید.")
+            }
+        }
+
         if (finalFile.exists()) finalFile.delete()
         if (!tempFile.renameTo(finalFile)) {
             tempFile.copyTo(finalFile, overwrite = true)
             tempFile.delete()
+        }
+        if (!expectedSha.isNullOrEmpty()) {
+            runCatching { File(targetDir, "${artifact.finalFileName}.sha256").writeText(expectedSha.lowercase()) }
         }
         partFile.delete()
 

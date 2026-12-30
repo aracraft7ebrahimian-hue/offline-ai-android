@@ -19,25 +19,34 @@ class FloatingWaveformView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    private val barCount = 14
+    private val barCount = 12
     private val amplitudes = FloatArray(barCount) { 0.14f }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val barRect = RectF()
+    private var accentStart: Int = Color.parseColor("#00E5C4")
+    private var accentEnd: Int = Color.parseColor("#22D3EE")
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
+    fun setAccentColors(startColor: Int, endColor: Int) {
+        accentStart = startColor
+        accentEnd = endColor
+        rebuildShader(width)
+        postInvalidate()
+    }
+
+    private fun rebuildShader(w: Int) {
         if (w > 0) {
             paint.shader = LinearGradient(
                 0f, 0f, w.toFloat(), 0f,
-                intArrayOf(
-                    Color.parseColor("#00E5C4"),
-                    Color.parseColor("#22D3EE"),
-                    Color.parseColor("#8B5CF6")
-                ),
+                intArrayOf(accentStart, accentEnd, accentStart),
                 null,
                 Shader.TileMode.CLAMP
             )
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuildShader(w)
     }
 
     fun pushAmplitude(amp: Float) {

@@ -58,16 +58,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.offlineai.app.R
 import com.offlineai.app.core.config.AppConfig
 import com.offlineai.app.core.format.PersianFormat
 import com.offlineai.app.core.security.SecureTokenStore
 import com.offlineai.app.core.storage.PreferencesRepository
+import com.offlineai.app.core.storage.ShardyColorPalette
 import com.offlineai.app.core.storage.ShardyThemeMode
 import com.offlineai.app.core.storage.UserPreferences
 import com.offlineai.app.core.storage.chat.ChatRepository
 import com.offlineai.app.core.storage.history.HistoryRepository
 import com.offlineai.app.core.storage.search.EmbeddingCacheDao
+import com.offlineai.app.floating.FloatingBubbleSettings
 import com.offlineai.app.floating.FloatingDeliveryMode
+import com.offlineai.app.floating.FloatingDockSide
+import com.offlineai.app.floating.FloatingVisibilityMode
 import com.offlineai.app.floating.ShardyTextInsertAccessibilityService
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.ui.components.FloatingVoiceToggleCard
@@ -75,21 +82,16 @@ import com.offlineai.app.ui.components.ModernCard
 import com.offlineai.app.ui.components.PersianScreenTopBar
 import com.offlineai.app.ui.components.PersianSliderRow
 import com.offlineai.app.ui.components.StatusPill
-import com.offlineai.app.ui.theme.AmoledAccent
 import com.offlineai.app.ui.theme.AmoledBackground
 import com.offlineai.app.ui.theme.AmoledSurface
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.CleanLightBackground
-import com.offlineai.app.ui.theme.CleanLightPrimary
 import com.offlineai.app.ui.theme.CleanLightSurface
 import com.offlineai.app.ui.theme.CreamBackground
-import com.offlineai.app.ui.theme.CreamPrimary
 import com.offlineai.app.ui.theme.CreamSurface
 import com.offlineai.app.ui.theme.LocalExtendedColors
-import com.offlineai.app.ui.theme.NavyBackground
-import com.offlineai.app.ui.theme.NavySurface
 import com.offlineai.app.ui.theme.StatusError
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
@@ -126,11 +128,12 @@ fun SettingsScreen(
     var showDeleteTokenDialog by remember { mutableStateOf(false) }
 
     val isDarkSelected = prefs.themeMode.isDark
+    val activePalette = prefs.colorPalette
 
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
             title = "تنظیمات شاردی",
-            subtitle = "ظاهر، آیکون شناور، مدل‌ها و حریم خصوصی"
+            subtitle = "تم‌های رنگی، آیکون شناور، مدل‌ها و حریم خصوصی"
         )
 
         LazyColumn(
@@ -139,9 +142,9 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // =====================================================================
-            // GROUP 1: APPEARANCE (2 Primary Modes: Dark / Light -> 2 Sub-styles each)
+            // GROUP 1: APPEARANCE (Dark/Light + 2 Variants + 6 Color Palettes + Live Preview)
             // =====================================================================
-            item { SettingsSectionTitle("ظاهر و خوانایی") }
+            item { SettingsSectionTitle("ظاهر و تم‌های رنگی") }
 
             item {
                 ModernCard(contentPadding = PaddingValues(16.dp)) {
@@ -164,7 +167,12 @@ fun SettingsScreen(
                                 onClick = {
                                     if (!isDarkSelected) {
                                         scope.launch {
-                                            preferencesRepository.setThemeMode(ShardyThemeMode.NAVY_DARK)
+                                            val darkTarget = if (activePalette.isPureBlackDark) {
+                                                ShardyThemeMode.AMOLED_DARK
+                                            } else {
+                                                ShardyThemeMode.NAVY_DARK
+                                            }
+                                            preferencesRepository.setThemeMode(darkTarget)
                                             ShardyWidgetHelper.updateAllWidgets(context)
                                         }
                                     }
@@ -187,16 +195,18 @@ fun SettingsScreen(
                             )
                         }
 
-                        // Only show the 2 sub-styles of the selected Dark or Light mode!
+                        // Only show the 2 sub-styles of the selected Dark or Light mode (DESIGN.md)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            val accentNow = MaterialTheme.colorScheme.primary
+                            val secondaryNow = MaterialTheme.colorScheme.tertiary
                             if (isDarkSelected) {
                                 CompactThemeStyleCard(
                                     mode = ShardyThemeMode.NAVY_DARK,
                                     selected = prefs.themeMode == ShardyThemeMode.NAVY_DARK,
-                                    bg = NavyBackground,
-                                    surface = NavySurface,
-                                    accent = BrandTurquoise,
-                                    secondary = BrandViolet,
+                                    bg = Color(activePalette.darkBgArgb),
+                                    surface = MaterialTheme.colorScheme.surface,
+                                    accent = accentNow,
+                                    secondary = secondaryNow,
                                     onClick = {
                                         scope.launch {
                                             preferencesRepository.setThemeMode(ShardyThemeMode.NAVY_DARK)
@@ -210,8 +220,8 @@ fun SettingsScreen(
                                     selected = prefs.themeMode == ShardyThemeMode.AMOLED_DARK,
                                     bg = AmoledBackground,
                                     surface = AmoledSurface,
-                                    accent = AmoledAccent,
-                                    secondary = BrandViolet,
+                                    accent = accentNow,
+                                    secondary = secondaryNow,
                                     onClick = {
                                         scope.launch {
                                             preferencesRepository.setThemeMode(ShardyThemeMode.AMOLED_DARK)
@@ -226,8 +236,8 @@ fun SettingsScreen(
                                     selected = prefs.themeMode == ShardyThemeMode.CLEAN_LIGHT,
                                     bg = CleanLightBackground,
                                     surface = CleanLightSurface,
-                                    accent = CleanLightPrimary,
-                                    secondary = BrandCyan,
+                                    accent = accentNow,
+                                    secondary = secondaryNow,
                                     onClick = {
                                         scope.launch {
                                             preferencesRepository.setThemeMode(ShardyThemeMode.CLEAN_LIGHT)
@@ -241,8 +251,8 @@ fun SettingsScreen(
                                     selected = prefs.themeMode == ShardyThemeMode.WARM_CREAM,
                                     bg = CreamBackground,
                                     surface = CreamSurface,
-                                    accent = CreamPrimary,
-                                    secondary = BrandViolet,
+                                    accent = accentNow,
+                                    secondary = secondaryNow,
                                     onClick = {
                                         scope.launch {
                                             preferencesRepository.setThemeMode(ShardyThemeMode.WARM_CREAM)
@@ -252,6 +262,52 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                        }
+
+                        HorizontalDivider(color = extended.cardBorder)
+
+                        // 6 Color Themes (Cyan, Violet, Gold, Emerald, Rose, Pure Black) — instant apply
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("تم رنگی شاردی", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                StatusPill(
+                                    text = activePalette.titleFa,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+
+                            val palettes = ShardyColorPalette.entries
+                            palettes.chunked(3).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowItems.forEach { palette ->
+                                        ColorPaletteSwatchChip(
+                                            palette = palette,
+                                            selected = activePalette == palette,
+                                            onClick = {
+                                                scope.launch {
+                                                    preferencesRepository.setColorPalette(palette)
+                                                    ShardyWidgetHelper.updateAllWidgets(context)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Live Theme + Floating Icon Preview Card (instant restart-free visual feedback)
+                            LiveThemePreviewStrip(
+                                palette = activePalette,
+                                themeMode = prefs.themeMode
+                            )
                         }
 
                         HorizontalDivider(color = extended.cardBorder)
@@ -286,7 +342,7 @@ fun SettingsScreen(
             }
 
             // =====================================================================
-            // GROUP 2: FLOATING VOICE ICON & DIRECT TEXT INSERTION
+            // GROUP 2: WISPR-FLOW FLOATING VOICE ICON & DIRECT TEXT INSERTION
             // =====================================================================
             item { SettingsSectionTitle("آیکون شناور صدا به متن") }
 
@@ -294,6 +350,7 @@ fun SettingsScreen(
                 FloatingVoiceToggleCard(
                     modelManager = modelManager,
                     deliveryMode = prefs.floatingSettings.deliveryMode,
+                    visibilityMode = prefs.floatingSettings.visibilityMode,
                     onOpenModels = onOpenModels,
                     onShowMessage = onShowMessage
                 )
@@ -301,47 +358,65 @@ fun SettingsScreen(
 
             item {
                 val fs = prefs.floatingSettings
+                val needsA11y = fs.visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING ||
+                    fs.deliveryMode == FloatingDeliveryMode.DIRECT_INSERT
+
                 ModernCard(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("نحوه تحویل متن پس از ضبط", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-
-                        // Delivery mode selector: درج مستقیم | کپی در کلیپ‌بورد
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(extended.surfaceElevated)
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FloatingDeliveryMode.entries.forEach { mode ->
-                                val selected = fs.deliveryMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                        .clickable {
-                                            scope.launch { preferencesRepository.setFloatingDeliveryMode(mode) }
-                                        }
-                                        .padding(vertical = 9.dp, horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (mode == FloatingDeliveryMode.DIRECT_INSERT) "درج مستقیم" else "کپی در کلیپ‌بورد",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                        // 1. Visibility Mode: فقط موقع نوشتن | نمایش همیشه
+                        Text("زمان نمایش آیکون شناور", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        SegmentedTwoOptionRow(
+                            leftLabel = FloatingVisibilityMode.ONLY_WHEN_TYPING.titleFa,
+                            rightLabel = FloatingVisibilityMode.ALWAYS.titleFa,
+                            leftSelected = fs.visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING,
+                            onSelectLeft = {
+                                scope.launch {
+                                    preferencesRepository.setFloatingVisibilityMode(FloatingVisibilityMode.ONLY_WHEN_TYPING)
+                                }
+                            },
+                            onSelectRight = {
+                                scope.launch {
+                                    preferencesRepository.setFloatingVisibilityMode(FloatingVisibilityMode.ALWAYS)
                                 }
                             }
-                        }
+                        )
 
-                        // Accessibility service permission & privacy panel when Direct Insert selected
-                        if (fs.deliveryMode == FloatingDeliveryMode.DIRECT_INSERT) {
+                        // 2. Dock Side: سمت راست | سمت چپ
+                        Text("محل قرارگیری روی لبه صفحه", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        SegmentedTwoOptionRow(
+                            leftLabel = FloatingDockSide.RIGHT.titleFa,
+                            rightLabel = FloatingDockSide.LEFT.titleFa,
+                            leftSelected = fs.dockSide == FloatingDockSide.RIGHT,
+                            onSelectLeft = {
+                                scope.launch { preferencesRepository.setFloatingDockSide(FloatingDockSide.RIGHT) }
+                            },
+                            onSelectRight = {
+                                scope.launch { preferencesRepository.setFloatingDockSide(FloatingDockSide.LEFT) }
+                            }
+                        )
+
+                        HorizontalDivider(color = extended.cardBorder)
+
+                        // 3. Delivery Mode: درج مستقیم | کپی در کلیپ‌بورد
+                        Text("نحوه تحویل متن پس از ضبط", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        SegmentedTwoOptionRow(
+                            leftLabel = "درج مستقیم",
+                            rightLabel = "کپی در کلیپ‌بورد",
+                            leftSelected = fs.deliveryMode == FloatingDeliveryMode.DIRECT_INSERT,
+                            onSelectLeft = {
+                                scope.launch {
+                                    preferencesRepository.setFloatingDeliveryMode(FloatingDeliveryMode.DIRECT_INSERT)
+                                }
+                            },
+                            onSelectRight = {
+                                scope.launch {
+                                    preferencesRepository.setFloatingDeliveryMode(FloatingDeliveryMode.CLIPBOARD)
+                                }
+                            }
+                        )
+
+                        // Accessibility service permission & privacy panel when smart visibility or direct insert is active
+                        if (needsA11y) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -356,18 +431,23 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Icon(Icons.Outlined.AccessibilityNew, contentDescription = null, tint = BrandCyan, modifier = Modifier.size(19.dp))
+                                        Icon(
+                                            Icons.Outlined.AccessibilityNew,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text("سرویس دسترس‌پذیری", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                     }
                                     StatusPill(
                                         text = if (isA11yConnected) "فعال" else "غیرفعال",
                                         containerColor = if (isA11yConnected) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.16f),
-                                        contentColor = if (isA11yConnected) StatusSuccess else StatusWarning
+                                        contentColor = if (isA11yConnected) extended.statusSuccessText else extended.statusWarningText
                                     )
                                 }
                                 Text(
-                                    text = "فقط برای درج متن در محل نشانگر استفاده می‌شود و هیچ متنی از برنامه‌های دیگر خوانده، ذخیره یا ارسال نمی‌شود. در نبود کادر متن، خودکار در کلیپ‌بورد کپی می‌شود.",
+                                    text = "فقط برای تشخیص باز شدن کادر متن و درج مستقیم گفتار شما در محل نشانگر استفاده می‌شود. هیچ متنی از برنامه‌های دیگر خوانده، ذخیره یا ارسال نمی‌شود.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -381,7 +461,7 @@ fun SettingsScreen(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
                                     Text(if (isA11yConnected) "مدیریت در تنظیمات گوشی" else "فعال‌سازی سرویس دسترس‌پذیری")
                                 }
@@ -403,23 +483,23 @@ fun SettingsScreen(
                                     onCheckedChange = { enabled ->
                                         scope.launch { preferencesRepository.setFloatingAutoCopy(enabled) }
                                     },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = BrandTurquoise)
+                                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                                 )
                             }
                         }
 
                         HorizontalDivider(color = extended.cardBorder)
 
-                        // Optional Silence Auto-Stop toggle (OFF by default; manual "قطع و کپی" is primary!)
+                        // Optional Silence Auto-Stop toggle (OFF by default; manual "قطع و درج" is primary!)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("پایان خودکار با سکوت (اختیاری)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text("توقف خودکار با سکوت (اختیاری)", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                                 Text(
-                                    "دکمه «قطع و کپی» همیشه کنار حباب نمایش داده می‌شود",
+                                    "دکمه «قطع و درج» همیشه بالای کیبورد نمایش داده می‌شود",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -430,7 +510,7 @@ fun SettingsScreen(
                                 onCheckedChange = { enabled ->
                                     scope.launch { preferencesRepository.setFloatingSilenceAutoStop(enabled) }
                                 },
-                                colors = SwitchDefaults.colors(checkedTrackColor = BrandTurquoise)
+                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                             )
                         }
 
@@ -451,7 +531,7 @@ fun SettingsScreen(
                             title = "اندازه آیکون شناور",
                             valueText = "${PersianFormat.number(fs.sizeDp)} واحد",
                             value = fs.sizeDp.toFloat(),
-                            valueRange = 48f..76f,
+                            valueRange = FloatingBubbleSettings.MIN_SIZE_DP.toFloat()..FloatingBubbleSettings.MAX_SIZE_DP.toFloat(),
                             snapStep = 2f,
                             onValueChange = { v -> scope.launch { preferencesRepository.setFloatingSizeDp(v.roundToInt()) } }
                         )
@@ -465,10 +545,10 @@ fun SettingsScreen(
                         )
 
                         PersianSliderRow(
-                            title = "اندازه فونت حباب متن",
+                            title = "اندازه فونت نوار زنده",
                             valueText = "${PersianFormat.number(fs.bubbleFontSizeSp.roundToInt())} واحد",
                             value = fs.bubbleFontSizeSp,
-                            valueRange = 13f..22f,
+                            valueRange = 12f..20f,
                             snapStep = 1f,
                             onValueChange = { v -> scope.launch { preferencesRepository.setFloatingBubbleFontSp(v) } }
                         )
@@ -492,7 +572,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = fs.smartCleanupEnabled,
                                 onCheckedChange = { v -> scope.launch { preferencesRepository.setFloatingSmartCleanup(v) } },
-                                colors = SwitchDefaults.colors(checkedTrackColor = BrandTurquoise)
+                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                             )
                         }
 
@@ -513,14 +593,14 @@ fun SettingsScreen(
                             Switch(
                                 checked = fs.toneAdaptEnabled,
                                 onCheckedChange = { v -> scope.launch { preferencesRepository.setFloatingToneAdapt(v) } },
-                                colors = SwitchDefaults.colors(checkedTrackColor = BrandTurquoise)
+                                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                             )
                         }
 
                         FilledTonalButton(
                             onClick = onOpenVoiceLexicon,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
                             Text("مدیریت دیکشنری شخصی و میان‌برهای صوتی")
                         }
@@ -833,6 +913,211 @@ private fun SettingsActionRow(
                 modifier = Modifier.height(48.dp)
             ) {
                 Text(buttonLabel, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPaletteSwatchChip(
+    palette: ShardyColorPalette,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(14.dp)
+    val swatchColor = Color(palette.swatchHex)
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else extended.cardBorder
+    val bgColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else extended.surfaceElevated
+
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(width = if (selected) 2.dp else 1.dp, color = borderColor, shape = shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(swatchColor)
+                .border(
+                    width = 1.dp,
+                    color = if (palette == ShardyColorPalette.PURE_BLACK) Color(0xFF94A3B8) else Color.White.copy(alpha = 0.55f),
+                    shape = CircleShape
+                )
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = palette.titleFa,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LiveThemePreviewStrip(
+    palette: ShardyColorPalette,
+    themeMode: ShardyThemeMode
+) {
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.background)
+            .border(1.dp, extended.cardBorder, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "پیش‌نمایش زنده تم و آیکون شناور",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1
+            )
+            Text(
+                text = "${if (themeMode.isDark) "تاریک" else "روشن"} • ${palette.titleFa}",
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Mini themed floating pill preview with transparent cutout & colored ring
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, Color(palette.floatingAccentStartHex), CircleShape)
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.shardy_logo_circle),
+                    contentDescription = "پیش‌نمایش آیکون شناور",
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                )
+            }
+
+            // Mini chat/recording preview bubble
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "شاردی آماده نوشتن است",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = "رنگ اصلی، پس‌زمینه و آیکون هماهنگ تغییر کردند",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "قطع و درج",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = onAccent,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedTwoOptionRow(
+    leftLabel: String,
+    rightLabel: String,
+    leftSelected: Boolean,
+    onSelectLeft: () -> Unit,
+    onSelectRight: () -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(extended.surfaceElevated)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        listOf(
+            Triple(leftLabel, leftSelected, onSelectLeft),
+            Triple(rightLabel, !leftSelected, onSelectRight)
+        ).forEach { (label, selected, onClick) ->
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(shape)
+                    .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                    .border(
+                        width = if (selected) 1.dp else 0.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent,
+                        shape = shape
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

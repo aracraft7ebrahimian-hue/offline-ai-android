@@ -12,14 +12,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Privacy-strict AccessibilityService for Shardy Floating Voice-to-Text.
+ * Privacy-strict AccessibilityService for Shardy Floating Voice-to-Text (Wispr Flow style).
  *
  * PRIVACY GUARANTEE:
  * - Never reads, logs, stores, or transmits text from any other app in background events.
- * - [onAccessibilityEvent] is intentionally a no-op.
- * - Only inspects the currently focused editable field at the exact moment the user taps
- *   "قطع و درج" (or finishes floating recording in Direct Insert mode) to insert their spoken
- *   text right at the cursor position.
+ * - [onAccessibilityEvent] checks ONLY a boolean focus flag (`focused.isEditable && !focused.isPassword`)
+ *   so the minimal floating icon appears ONLY when typing inside a text field and stays hidden otherwise.
+ * - Only writes spoken text into the currently focused editable field at the exact moment the user taps
+ *   "قطع و درج" (or finishes floating recording in Direct Insert mode).
  */
 class ShardyTextInsertAccessibilityService : AccessibilityService() {
 
@@ -29,6 +29,12 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
 
         private val _isConnected = MutableStateFlow(false)
         val isConnectedFlow: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+        private val _isTextFieldFocused = MutableStateFlow(false)
+        val isTextFieldFocusedFlow: StateFlow<Boolean> = _isTextFieldFocused.asStateFlow()
+
+        private val _activePackage = MutableStateFlow<String?>(null)
+        val activePackageFlow: StateFlow<String?> = _activePackage.asStateFlow()
 
         fun isServiceEnabled(context: Context): Boolean {
             if (instance != null) return true
@@ -48,9 +54,18 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         }
 
         /**
-         * Returns ONLY the package name of the currently active window (for optional Email vs Messenger tone).
-         * Never reads or accesses any user text from other apps.
+         * Reads ONLY the currently highlighted text when the user EXPLICITLY taps
+         * «خواندن متن انتخاب‌شده» in the floating quick menu. Strictly skips password fields
+         * and is never called passively or in background events.
          */
+        fun getSelectedTextOnDemand(): String? {
+            val svc = instance ?: return null
+            return runCatching {
+                val root = svc.rootInActiveWindow ?: return@runCatching null
+                svc.findSelectedText(root)?.trim()?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
+
         fun getActiveHostPackageName(): String? {
             val svc = instance ?: return null
             return runCatching { svc.rootInActiveWindow?.packageName?.toString() }.getOrNull()
@@ -61,10 +76,38 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         _isConnected.value = true
+        refreshInputFocusState()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Intentionally NO-OP: never read, store, or inspect any content passively.
+        // Privacy-strict: ONLY inspects boolean editable focus & active package;
+        // NEVER accesses node.text or event.text in background events.
+        if (event == null) return
+        val pkg = event.packageName?.toString()
+        // Ignore our own overlay window events so tapping the floating pill never clears focus state
+        if (pkg == packageName && event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            return
+        }
+        refreshInputFocusState()
+    }
+
+    private fun refreshInputFocusState() {
+        val state = runCatching {
+            val root = rootInActiveWindow ?: return@runCatching Pair(false, null as String?)
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val eligible = focused != null && FloatingVisibilityPolicy.isEditableInputEligible(
+                isEditable = focused.isEditable,
+                isPassword = focused.isPassword
+            )
+            Pair(eligible, root.packageName?.toString())
+        }.getOrDefault(Pair(false, null))
+
+        if (_isTextFieldFocused.value != state.first) {
+            _isTextFieldFocused.value = state.first
+        }
+        if (state.second != null && state.second != packageName) {
+            _activePackage.value = state.second
+        }
     }
 
     override fun onInterrupt() {
@@ -76,6 +119,8 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
             instance = null
         }
         _isConnected.value = false
+        _isTextFieldFocused.value = false
+        _activePackage.value = null
         super.onDestroy()
     }
 
@@ -118,5 +163,21 @@ class ShardyTextInsertAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun findSelectedText(node: AccessibilityNodeInfo?): String? {
+        if (node == null || node.isPassword) return null
+        val start = node.textSelectionStart
+        val end = node.textSelectionEnd
+        val text = node.text
+        if (text != null && start >= 0 && end > start && end <= text.length) {
+            return text.subSequence(start, end).toString()
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findSelectedText(child)
+            if (!found.isNullOrBlank()) return found
+        }
+        return null
     }
 }

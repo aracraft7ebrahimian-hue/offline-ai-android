@@ -79,18 +79,34 @@ class ShardyScreenMatrixScreenshotTest {
         File(System.getProperty("user.dir"), "build/test-screenshots").apply { mkdirs() }
     }
 
-    private fun shoot(fileName: String) {
-        composeRule.mainClock.advanceTimeBy(600L)
+    private fun shoot(fileName: String): Bitmap {
+        // Flush pending snapshot state changes, recomposition, layout, and measure deterministically
+        repeat(4) {
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.runOnUiThread {
+                val root = composeRule.activity.window.decorView.rootView
+                root.requestLayout()
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(320L)
+        composeRule.mainClock.advanceTimeByFrame()
         var captured: Bitmap? = null
         composeRule.runOnUiThread {
             val view = composeRule.activity.window.decorView.rootView
+            view.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(view.width.coerceAtLeast(1), android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(view.height.coerceAtLeast(1), android.view.View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
             val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bmp))
             captured = bmp
         }
+        val bmp = requireNotNull(captured)
         val out = File(outDir, fileName)
-        FileOutputStream(out).use { requireNotNull(captured).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("$fileName must be non-empty", out.exists() && out.length() > 4096L)
+        return bmp
     }
 
     private fun matrix(tag: String, content: @Composable () -> Unit) {
@@ -117,10 +133,25 @@ class ShardyScreenMatrixScreenshotTest {
             Triple(ShardyThemeMode.CLEAN_LIGHT, false, "light_closed"),
             Triple(ShardyThemeMode.CLEAN_LIGHT, true, "light_kbd_open")
         )
+        val shots = mutableMapOf<String, Bitmap>()
         combos.forEach { (m, k, suffix) ->
-            composeRule.runOnUiThread { mode = m; keyboard = k }
-            shoot("m_${tag}_$suffix.png")
+            composeRule.runOnUiThread {
+                mode = m
+                keyboard = k
+            }
+            // Send explicit snapshot notification so Compose recomposes immediately even with autoAdvance=false
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            shots[suffix] = shoot("m_${tag}_$suffix.png")
         }
+        // Regression guard: ensure keyboard-open and keyboard-closed frames genuinely changed at the bottom!
+        val darkClosed = shots["dark_closed"]!!
+        val darkOpen = shots["dark_kbd_open"]!!
+        val yCheck = (darkClosed.height * 0.85f).toInt()
+        val xCheck = darkClosed.width / 2
+        assertTrue(
+            "[$tag] dark_kbd_open must differ from dark_closed (stale frame detected!)",
+            darkClosed.getPixel(xCheck, yCheck) != darkOpen.getPixel(xCheck, yCheck)
+        )
     }
 
     @Composable
@@ -198,8 +229,17 @@ class ShardyScreenMatrixScreenshotTest {
 
     @Test fun tts() = matrix("06_tts") {
         TtsScreen(
-            ttsSpeaker = c.ttsSpeaker, preferencesRepository = c.preferencesRepository,
-            initialText = null, onTextConsumed = {}, outputFontSizeSp = 16f, onBack = {}, onShowMessage = {}
+            ttsSpeaker = c.ttsSpeaker,
+            modelManager = c.modelManager,
+            connectivityObserver = c.connectivityObserver,
+            preferencesRepository = c.preferencesRepository,
+            initialText = null,
+            autoPlayPending = false,
+            onTextConsumed = {},
+            outputFontSizeSp = 16f,
+            onBack = {},
+            onOpenModels = {},
+            onShowMessage = {}
         )
     }
 
@@ -235,7 +275,7 @@ class ShardyScreenMatrixScreenshotTest {
     @Test fun subtitle() = matrix("13_subtitle") {
         SubtitleScreen(
             modelManager = c.modelManager, connectivityObserver = c.connectivityObserver,
-            tinyAsrEngine = c.tinyAsrEngine, historyRepository = c.historyRepository,
+            fileAsr = c.multiModelFileAsr, historyRepository = c.historyRepository,
             outputFontSizeSp = 16f, onBack = {}, onOpenModels = {}, onSendToChat = {}, onShowMessage = {}
         )
     }
@@ -295,7 +335,7 @@ class ShardyScreenMatrixScreenshotTest {
         FileScreen(
             modelManager = c.modelManager,
             connectivityObserver = c.connectivityObserver,
-            engine = c.tinyAsrEngine,
+            engine = c.multiModelFileAsr,
             historyRepository = c.historyRepository,
             outputFontSizeSp = 16f,
             onBack = {}, onOpenModels = {}, onOpenResult = {}
@@ -333,5 +373,35 @@ class ShardyScreenMatrixScreenshotTest {
             onSendToChat = {}, onSendToTranslate = {}, onSendToSummary = {},
             onSendToAgent = {}, onShowMessage = {}
         )
+    }
+
+    @Test fun ttsWithHistory() {
+        c.ttsHistoryRepository.clearAll()
+        c.ttsHistoryRepository.addEntry(
+            "جلسه روز ۱۴۰۵/۱۰/۰۹ ساعت ۱۴:۳۰ با پیشرفت ۷۵٪ در اپ Android برگزار شد.",
+            6.4f,
+            null
+        )
+        c.ttsHistoryRepository.addEntry(
+            "سلام! این یک نمونه تاریخچه از صدای شاردی است.",
+            3.2f,
+            null
+        )
+        matrix("21_tts_history") {
+            TtsScreen(
+                ttsSpeaker = c.ttsSpeaker,
+                modelManager = c.modelManager,
+                connectivityObserver = c.connectivityObserver,
+                preferencesRepository = c.preferencesRepository,
+                initialText = "سلام به شاردی! قیمت ۴۵٪ تخفیف خورد و فایل 60MB در Android ذخیره شد.",
+                autoPlayPending = false,
+                onTextConsumed = {},
+                outputFontSizeSp = 16f,
+                onBack = {},
+                onOpenModels = {},
+                onShowMessage = {}
+            )
+        }
+        c.ttsHistoryRepository.clearAll()
     }
 }

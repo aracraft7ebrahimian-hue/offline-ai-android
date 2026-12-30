@@ -64,7 +64,7 @@ import com.offlineai.app.engine.asr.AudioRecorder
 import com.offlineai.app.engine.asr.LiveAsrEvent
 import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.asr.WordTimestamp
-import com.offlineai.app.engine.chat.AndroidTtsSpeaker
+import com.offlineai.app.engine.tts.ShardyTtsController
 import com.offlineai.app.engine.chat.LlamaEngine
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
@@ -106,7 +106,7 @@ fun TranslateScreen(
     llamaEngine: LlamaEngine,
     tinyAsrEngine: TinyAsrEngine,
     audioRecorder: AudioRecorder,
-    ttsSpeaker: AndroidTtsSpeaker,
+    ttsSpeaker: ShardyTtsController,
     historyRepository: HistoryRepository,
     initialDraftText: String?,
     onDraftConsumed: () -> Unit,
@@ -120,7 +120,7 @@ fun TranslateScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modelStatuses by modelManager.statuses.collectAsState()
-    val isChatCoreReady = modelStatuses[OfflineChatModelModule.id] is ModelStatus.Ready
+    val isChatCoreReady = modelManager.isOfflineChatReady()
 
     var sourceLang by remember { mutableStateOf(TranslationLang.PERSIAN) }
     var targetLang by remember { mutableStateOf(TranslationLang.ENGLISH) }
@@ -522,10 +522,10 @@ fun TranslateScreen(
                                 }
                                 IconButton(
                                     onClick = {
-                                        ttsSpeaker.speak(9901L, outputText) { onShowMessage(it) }
+                                        ttsSpeaker.speak(9901L, outputText, saveToHistory = true, onModelMissing = onOpenModels, onError = onShowMessage)
                                     }
                                 ) {
-                                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = "خواندن", tint = BrandCyan)
+                                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = "خواندن", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 IconButton(onClick = { onSendToChat(outputText) }) {
                                     Icon(Icons.Outlined.Forum, contentDescription = "ارسال به چت", tint = BrandViolet)

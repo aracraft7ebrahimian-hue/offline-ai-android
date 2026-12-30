@@ -233,7 +233,7 @@ class CoreUtilitiesTest {
         assertFalse(fallbackRes.insertedDirectly)
         assertTrue(fallbackRes.copied)
         assertEquals("متن جایگزین", copiedText)
-        assertEquals("کپی شد، بچسبان و بفرست", fallbackRes.userMessageFa)
+        assertEquals("کپی شد، بچسبان", fallbackRes.userMessageFa)
     }
 
     @Test

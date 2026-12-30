@@ -13,8 +13,8 @@ android {
         applicationId = "com.offlineai.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "4.1.0"
+        versionCode = 9
+        versionName = "4.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -104,6 +104,12 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Offline Accurate ASR runtime (sherpa-onnx arm64-v8a static-linked ORT, Apache 2.0; zero models in APK)
+    implementation(files("libs/sherpa-onnx-arm64-2.0.4.aar"))
+
+    // Offline neural TTS runtime (MIT, arm64-v8a; models downloaded on demand, zero models inside APK)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Offline Persian & English OCR (models downloaded on demand, zero models inside APK)
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")

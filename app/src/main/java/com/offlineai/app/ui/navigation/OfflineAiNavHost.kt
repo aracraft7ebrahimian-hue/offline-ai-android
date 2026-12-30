@@ -283,6 +283,7 @@ fun OfflineAiRoot(
                     modelManager = container.modelManager,
                     llamaEngine = container.llamaEngine,
                     tinyAsrEngine = container.tinyAsrEngine,
+                    fileAsr = container.multiModelFileAsr,
                     audioRecorder = container.audioRecorder,
                     historyRepository = container.historyRepository,
                     chatRepository = container.chatRepository,
@@ -344,7 +345,7 @@ fun OfflineAiRoot(
                 FileScreen(
                     modelManager = container.modelManager,
                     connectivityObserver = container.connectivityObserver,
-                    engine = container.tinyAsrEngine,
+                    engine = container.multiModelFileAsr,
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
@@ -393,7 +394,7 @@ fun OfflineAiRoot(
                 SubtitleScreen(
                     modelManager = container.modelManager,
                     connectivityObserver = container.connectivityObserver,
-                    tinyAsrEngine = container.tinyAsrEngine,
+                    fileAsr = container.multiModelFileAsr,
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
@@ -436,13 +437,21 @@ fun OfflineAiRoot(
 
             composable(NavRoutes.TTS) {
                 val pendingTts by container.pendingTtsText.collectAsState()
+                val pendingAutoPlay by container.pendingTtsAutoPlay.collectAsState()
                 TtsScreen(
                     ttsSpeaker = container.ttsSpeaker,
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
                     preferencesRepository = container.preferencesRepository,
                     initialText = pendingTts,
-                    onTextConsumed = { container.pendingTtsText.value = null },
+                    autoPlayPending = pendingAutoPlay,
+                    onTextConsumed = {
+                        container.pendingTtsText.value = null
+                        container.pendingTtsAutoPlay.value = false
+                    },
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onShowMessage = showMessage
                 )
             }

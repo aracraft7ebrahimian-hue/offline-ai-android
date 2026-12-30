@@ -80,7 +80,7 @@ fun ModernCard(
     val extended = LocalExtendedColors.current
     val shape = RoundedCornerShape(cornerRadius)
     val border = if (highlightBorder) {
-        BorderStroke(1.2.dp, BrandGradientHorizontal)
+        BorderStroke(1.2.dp, extended.accentBrush)
     } else {
         BorderStroke(1.dp, extended.cardBorder)
     }
@@ -120,8 +120,8 @@ fun ShardyGlassHeroCard(
         Brush.linearGradient(
             listOf(
                 extended.glassFill,
-                BrandBlue.copy(alpha = 0.22f),
-                BrandViolet.copy(alpha = 0.20f)
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
             )
         )
     } else {
@@ -140,7 +140,7 @@ fun ShardyGlassHeroCard(
             .background(bgBrush)
             .border(
                 width = 1.25.dp,
-                brush = if (extended.isDark) BrandGradientHorizontal else Brush.horizontalGradient(
+                brush = if (extended.isDark) extended.accentBrush else Brush.horizontalGradient(
                     listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
                 ),
                 shape = shape
@@ -160,9 +160,10 @@ fun GradientActionButton(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
+    val extended = LocalExtendedColors.current
     val shape = RoundedCornerShape(18.dp)
     val bgBrush = if (enabled) {
-        BrandGradientHorizontal
+        extended.accentBrush
     } else {
         Brush.horizontalGradient(
             listOf(
@@ -171,6 +172,7 @@ fun GradientActionButton(
             )
         )
     }
+    val fgColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .heightIn(min = 50.dp)
@@ -188,7 +190,7 @@ fun GradientActionButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = fgColor,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -196,7 +198,7 @@ fun GradientActionButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = fgColor,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -301,7 +303,7 @@ fun PersianSliderRow(
                             .fillMaxWidth(fraction)
                             .height(6.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(BrandGradientHorizontal)
+                            .background(extended.accentBrush)
                     )
                 }
             },
@@ -496,7 +498,7 @@ fun AsrModelsSetupCard(
     val hasError = asrStatus is ModelStatus.Error || vadStatus is ModelStatus.Error
     val isPaused = !isDownloading && (asrStatus is ModelStatus.Paused || vadStatus is ModelStatus.Paused)
 
-    val totalBytes = PersianAsrModelModule.downloadSizeBytes + SileroVadModelModule.downloadSizeBytes
+    val totalBytes = PersianAsrModelModule.downloadSizeBytes
     fun downloadedOf(st: ModelStatus, full: Long): Long = when (st) {
         is ModelStatus.Ready -> full
         is ModelStatus.Downloading -> st.downloadedBytes
@@ -505,8 +507,7 @@ fun AsrModelsSetupCard(
         is ModelStatus.Error -> st.downloadedBytes
         else -> 0L
     }
-    val downloadedNow = downloadedOf(asrStatus, PersianAsrModelModule.downloadSizeBytes) +
-        downloadedOf(vadStatus, SileroVadModelModule.downloadSizeBytes)
+    val downloadedNow = downloadedOf(asrStatus, PersianAsrModelModule.downloadSizeBytes)
     val progress = (downloadedNow.toFloat() / totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
     val errorText = (asrStatus as? ModelStatus.Error)?.messageFa

@@ -10,22 +10,105 @@ enum class FloatingDeliveryMode(val id: String, val titleFa: String) {
 
     companion object {
         fun fromId(id: String?): FloatingDeliveryMode =
-            entries.find { it.id == id } ?: CLIPBOARD
+            entries.find { it.id == id } ?: DIRECT_INSERT
+    }
+}
+
+enum class FloatingDockSide(val id: String, val titleFa: String) {
+    RIGHT("right", "سمت راست"),
+    LEFT("left", "سمت چپ");
+
+    companion object {
+        fun fromId(id: String?): FloatingDockSide =
+            entries.find { it.id == id } ?: RIGHT
+    }
+}
+
+enum class FloatingVisibilityMode(val id: String, val titleFa: String) {
+    ONLY_WHEN_TYPING("only_when_typing", "فقط موقع نوشتن"),
+    ALWAYS("always", "نمایش همیشه");
+
+    companion object {
+        fun fromId(id: String?): FloatingVisibilityMode =
+            entries.find { it.id == id } ?: ONLY_WHEN_TYPING
     }
 }
 
 data class FloatingBubbleSettings(
-    val sizeDp: Int = 60,
-    val opacity: Float = 0.96f,
+    val sizeDp: Int = DEFAULT_SIZE_DP,
+    val opacity: Float = 0.94f,
+    val dockSide: FloatingDockSide = FloatingDockSide.RIGHT,
+    val visibilityMode: FloatingVisibilityMode = FloatingVisibilityMode.ONLY_WHEN_TYPING,
     val silenceAutoStopEnabled: Boolean = false,
     val silenceTimeoutSec: Int = 3,
     val autoCopyEnabled: Boolean = true,
-    val deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
-    val bubbleFontSizeSp: Float = 15f,
+    val deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.DIRECT_INSERT,
+    val bubbleFontSizeSp: Float = 14f,
     val smartCleanupEnabled: Boolean = true,
     val toneAdaptEnabled: Boolean = true
 ) {
     val silenceTimeoutMs: Long get() = silenceTimeoutSec.coerceIn(2, 6) * 1000L
+
+    companion object {
+        const val MIN_SIZE_DP = 32
+        const val MAX_SIZE_DP = 52
+        const val DEFAULT_SIZE_DP = 40
+    }
+}
+
+/**
+ * Pure, deterministic Wispr-Flow-style visibility & gesture policy.
+ * Guarantees the floating pill appears ONLY when typing in an editable input (default mode),
+ * stays completely hidden with zero background CPU work otherwise, and supports drag-to-edge hiding.
+ */
+object FloatingVisibilityPolicy {
+
+    /**
+     * Evaluates whether the minimal floating pill should be visible right now.
+     */
+    fun shouldShowIcon(
+        visibilityMode: FloatingVisibilityMode,
+        isAccessibilityConnected: Boolean,
+        isTextFieldFocused: Boolean,
+        isRecording: Boolean,
+        isProcessing: Boolean,
+        isManuallyHidden: Boolean
+    ): Boolean {
+        if (isManuallyHidden) return false
+        if (isRecording || isProcessing) return true
+        return when (visibilityMode) {
+            FloatingVisibilityMode.ALWAYS -> true
+            FloatingVisibilityMode.ONLY_WHEN_TYPING -> isAccessibilityConnected && isTextFieldFocused
+        }
+    }
+
+    /**
+     * Evaluates whether an active window focus state counts as an eligible editable text field.
+     * Password inputs are strictly excluded for user privacy.
+     */
+    fun isEditableInputEligible(
+        isEditable: Boolean,
+        isPassword: Boolean
+    ): Boolean = isEditable && !isPassword
+
+    /**
+     * Detects a deliberate drag-to-screen-edge gesture to temporarily hide the floating pill
+     * (restorable anytime from the persistent notification).
+     */
+    fun shouldHideOnEdgeDrag(
+        startX: Float,
+        endX: Float,
+        screenWidthPx: Int,
+        edgeThresholdPx: Float,
+        minDragPx: Float
+    ): Boolean {
+        if (screenWidthPx <= 0) return false
+        val draggedDist = kotlin.math.abs(endX - startX)
+        if (draggedDist < minDragPx) return false
+        val pushedLeftEdge = endX <= edgeThresholdPx && endX < startX
+        val pushedRightEdge = endX >= (screenWidthPx - edgeThresholdPx) && endX > startX
+        return pushedLeftEdge || pushedRightEdge
+    }
 }
 
 /**
@@ -143,7 +226,7 @@ data class FloatingCopyOutcome(
 
 object FloatingClipboardHelper {
     const val DIRECT_INSERT_SUCCESS_FA = "متن مستقیم درج شد"
-    const val COPY_SUCCESS_MESSAGE_FA = "کپی شد، بچسبان و بفرست"
+    const val COPY_SUCCESS_MESSAGE_FA = "کپی شد، بچسبان"
     const val SAVED_WITHOUT_COPY_MESSAGE_FA = "متن در تاریخچه ذخیره شد"
     const val EMPTY_SPEECH_MESSAGE_FA = "صدایی تشخیص داده نشد"
 
@@ -152,7 +235,7 @@ object FloatingClipboardHelper {
         autoCopyEnabled: Boolean,
         writer: ClipboardWriter,
         label: String = "Shardy",
-        deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
+        deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.DIRECT_INSERT,
         directInserter: DirectTextInserter? = null
     ): FloatingCopyOutcome {
         val clean = rawText.replace(Regex("\\s+"), " ").trim()

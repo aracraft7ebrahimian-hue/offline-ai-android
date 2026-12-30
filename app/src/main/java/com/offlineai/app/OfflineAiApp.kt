@@ -10,15 +10,24 @@ import com.offlineai.app.core.storage.history.AppDatabase
 import com.offlineai.app.core.storage.history.HistoryRepository
 import com.offlineai.app.core.storage.skin.MinecraftSkinRepository
 import com.offlineai.app.engine.asr.AudioRecorder
+import com.offlineai.app.engine.asr.MultiModelFileAsr
+import com.offlineai.app.engine.asr.SherpaOnnxAsrEngine
 import com.offlineai.app.engine.asr.TinyAsrEngine
-import com.offlineai.app.engine.chat.AndroidTtsSpeaker
+import com.offlineai.app.engine.asr.WhisperCppAsrEngine
+import com.offlineai.app.engine.tts.ShardyTtsController
+import com.offlineai.app.engine.tts.ShardyTtsHistoryRepository
 import com.offlineai.app.engine.chat.LlamaEngine
 import com.offlineai.app.engine.chat.ShardyOnlineClient
 import com.offlineai.app.engine.ocr.OfflineOcrEngine
 import com.offlineai.app.engine.search.SemanticSearchEngine
 import com.offlineai.app.model.ModelManager
+import com.offlineai.app.model.modules.AccurateAsrModelModule
+import com.offlineai.app.model.modules.AccurateChatModelModule
+import com.offlineai.app.model.modules.HeavyAsrModelModule
 import com.offlineai.app.model.modules.OfflineChatModelModule
+import com.offlineai.app.model.modules.ReasoningChatModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.PersianTtsModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +51,9 @@ class AppContainer(application: Application) {
     val floatingLexiconRepository = FloatingLexiconRepository(database.floatingLexiconDao())
 
     val audioRecorder = AudioRecorder()
-    val ttsSpeaker = AndroidTtsSpeaker(application)
+    val ttsHistoryRepository = ShardyTtsHistoryRepository(application)
+    lateinit var ttsSpeaker: ShardyTtsController
+        private set
 
     // Inter-feature text handoffs (zero manual copy-paste between screens)
     val pendingChatDraft = MutableStateFlow<String?>(null)
@@ -50,9 +61,19 @@ class AppContainer(application: Application) {
     val pendingTextToolsDraft = MutableStateFlow<String?>(null)
     val pendingAgentTextDraft = MutableStateFlow<String?>(null)
     val pendingTtsText = MutableStateFlow<String?>(null)
+    val pendingTtsAutoPlay = MutableStateFlow(false)
     val pendingDeepLinkRoute = MutableStateFlow<String?>(null)
 
     lateinit var tinyAsrEngine: TinyAsrEngine
+        private set
+
+    lateinit var sherpaOnnxAsrEngine: SherpaOnnxAsrEngine
+        private set
+
+    lateinit var whisperCppAsrEngine: WhisperCppAsrEngine
+        private set
+
+    lateinit var multiModelFileAsr: MultiModelFileAsr
         private set
 
     lateinit var llamaEngine: LlamaEngine
@@ -74,7 +95,27 @@ class AppContainer(application: Application) {
                 ) {
                     tinyAsrEngine.unload()
                 }
-                if (moduleId == OfflineChatModelModule.id && ::llamaEngine.isInitialized) {
+                if (moduleId == AccurateAsrModelModule.id && ::sherpaOnnxAsrEngine.isInitialized) {
+                    sherpaOnnxAsrEngine.unload()
+                }
+                if (moduleId == HeavyAsrModelModule.id && ::whisperCppAsrEngine.isInitialized) {
+                    whisperCppAsrEngine.unload()
+                }
+                if ((moduleId == OfflineChatModelModule.id ||
+                        moduleId == ReasoningChatModelModule.id ||
+                        moduleId == AccurateChatModelModule.id) &&
+                    ::llamaEngine.isInitialized
+                ) {
+                    llamaEngine.unload()
+                }
+                if (moduleId == PersianTtsModelModule.id && ::ttsSpeaker.isInitialized) {
+                    ttsSpeaker.release()
+                }
+            }
+        },
+        onActiveChatChanged = {
+            appScope.launch {
+                if (::llamaEngine.isInitialized) {
                     llamaEngine.unload()
                 }
             }
@@ -82,7 +123,11 @@ class AppContainer(application: Application) {
     )
 
     init {
+        ttsSpeaker = ShardyTtsController(application, modelManager, ttsHistoryRepository)
         tinyAsrEngine = TinyAsrEngine(application, modelManager)
+        sherpaOnnxAsrEngine = SherpaOnnxAsrEngine(application, modelManager)
+        whisperCppAsrEngine = WhisperCppAsrEngine(application, modelManager)
+        multiModelFileAsr = MultiModelFileAsr(modelManager, tinyAsrEngine, sherpaOnnxAsrEngine, whisperCppAsrEngine)
         llamaEngine = LlamaEngine(application, modelManager)
         offlineOcrEngine = OfflineOcrEngine(modelManager)
         semanticSearchEngine = SemanticSearchEngine(
@@ -101,5 +146,15 @@ class OfflineAiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::container.isInitialized && (level >= TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND)) {
+            if (container.ttsSpeaker.playbackState.value == com.offlineai.app.engine.chat.TtsPlaybackState.IDLE) {
+                container.ttsSpeaker.release()
+            }
+        }
     }
 }

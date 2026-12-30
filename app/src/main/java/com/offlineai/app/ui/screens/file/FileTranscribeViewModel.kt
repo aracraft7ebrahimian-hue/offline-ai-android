@@ -10,7 +10,7 @@ import com.offlineai.app.engine.asr.AsrJsonCodec
 import com.offlineai.app.engine.asr.AudioFileDecoder
 import com.offlineai.app.engine.asr.AudioFileMetadata
 import com.offlineai.app.engine.asr.InvalidAudioFileException
-import com.offlineai.app.engine.asr.TinyAsrEngine
+import com.offlineai.app.engine.asr.MultiModelFileAsr
 import com.offlineai.app.engine.asr.TranscriptSegment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -41,7 +41,7 @@ data class FileTranscribeUiState(
 
 class FileTranscribeViewModel(
     private val appContext: Context,
-    private val engine: TinyAsrEngine,
+    private val engine: MultiModelFileAsr,
     private val historyRepository: HistoryRepository
 ) : ViewModel() {
 
@@ -196,7 +196,7 @@ class FileTranscribeViewModel(
 
     class Factory(
         private val context: Context,
-        private val engine: TinyAsrEngine,
+        private val engine: MultiModelFileAsr,
         private val historyRepository: HistoryRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

@@ -61,7 +61,7 @@ import com.offlineai.app.engine.asr.AsrJsonCodec
 import com.offlineai.app.engine.asr.AudioFileDecoder
 import com.offlineai.app.engine.asr.AudioFileMetadata
 import com.offlineai.app.engine.asr.SrtGenerator
-import com.offlineai.app.engine.asr.TinyAsrEngine
+import com.offlineai.app.engine.asr.MultiModelFileAsr
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.PersianAsrModelModule
@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 fun SubtitleScreen(
     modelManager: ModelManager,
     connectivityObserver: ConnectivityObserver,
-    tinyAsrEngine: TinyAsrEngine,
+    fileAsr: MultiModelFileAsr,
     historyRepository: HistoryRepository,
     outputFontSizeSp: Float,
     onBack: () -> Unit,
@@ -94,8 +94,7 @@ fun SubtitleScreen(
     val scope = rememberCoroutineScope()
     val modelStatuses by modelManager.statuses.collectAsState()
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
-    val isAsrReady = modelStatuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
-        modelStatuses[SileroVadModelModule.id] is ModelStatus.Ready
+    val isAsrReady = modelManager.isAnyAsrReady()
 
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var metadata by remember { mutableStateOf<AudioFileMetadata?>(null) }
@@ -250,7 +249,7 @@ fun SubtitleScreen(
                                             activeJob = scope.launch {
                                                 try {
                                                     stepLabel = "مرحله ۲ از ۳: تبدیل آفلاین گفتار با زمان‌بندی..."
-                                                    val (segments, actualDur) = tinyAsrEngine.transcribeAudioFile(
+                                                    val (segments, actualDur) = fileAsr.transcribeAudioFile(
                                                         uri = uri,
                                                         knownDurationSec = meta.durationSeconds,
                                                         onProgress = { pct, _ -> progress = pct },

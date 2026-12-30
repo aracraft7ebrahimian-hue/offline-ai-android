@@ -27,3 +27,13 @@
 -keep class com.offlineai.app.floating.** {
     *;
 }
+
+# Keep ONNX Runtime & Shardy offline TTS JNI bridge
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class com.offlineai.app.engine.tts.EspeakNativeG2p { *; }
+
+# Keep sherpa-onnx JNI config/model classes and WhisperNative bridge
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn com.k2fsa.sherpa.onnx.**
+-keep class com.offlineai.app.engine.asr.WhisperNative { *; }
