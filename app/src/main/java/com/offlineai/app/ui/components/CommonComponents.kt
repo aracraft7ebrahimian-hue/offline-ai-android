@@ -162,7 +162,90 @@ fun StatusPill(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = contentColor,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/**
+ * Standard, smooth RTL-safe Persian slider row without M3 1.3.0 discrete-step track artifacts.
+ * Shows single-line title on start, framed Persian value badge on end, and crisp custom rounded track.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun PersianSliderRow(
+    title: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    snapStep: Float? = null
+) {
+    val extended = LocalExtendedColors.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            StatusPill(
+                text = valueText,
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                contentColor = MaterialTheme.colorScheme.primary
+            )
+        }
+        androidx.compose.material3.Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = { raw ->
+                val snapped = if (snapStep != null && snapStep > 0f) {
+                    val steps = kotlin.math.round((raw - valueRange.start) / snapStep)
+                    (valueRange.start + steps * snapStep).coerceIn(valueRange.start, valueRange.endInclusive)
+                } else {
+                    raw
+                }
+                onValueChange(snapped)
+            },
+            valueRange = valueRange,
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                )
+            },
+            track = { sliderState ->
+                val fraction = ((sliderState.value - valueRange.start) /
+                    (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(extended.surfaceHighlight)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(BrandGradientHorizontal)
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -297,11 +380,13 @@ fun LiveWaveformVisualizer(
             .fillMaxWidth()
             .height(72.dp)
     ) {
-        val gap = 5.dp.toPx()
-        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(3.dp.toPx())
+        val effectiveCount = if (size.width < 120.dp.toPx()) 12 else barCount
+        val activeSamples = safeSamples.takeLast(effectiveCount)
+        val gap = if (effectiveCount <= 12) 3.dp.toPx() else 5.dp.toPx()
+        val barWidth = ((size.width - gap * (effectiveCount - 1)) / effectiveCount).coerceAtLeast(3.dp.toPx())
         val centerY = size.height / 2f
         val maxBarHeight = size.height * 0.92f
-        val minBarHeight = 6.dp.toPx()
+        val minBarHeight = 4.dp.toPx()
 
         val brush = Brush.horizontalGradient(
             listOf(
@@ -311,7 +396,7 @@ fun LiveWaveformVisualizer(
             )
         )
 
-        safeSamples.forEachIndexed { idx, amp ->
+        activeSamples.forEachIndexed { idx, amp ->
             val clamped = amp.coerceIn(0.04f, 1f)
             val barH = (minBarHeight + (maxBarHeight - minBarHeight) * clamped)
             val x = idx * (barWidth + gap)

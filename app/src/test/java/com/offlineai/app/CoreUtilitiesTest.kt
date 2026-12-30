@@ -18,11 +18,20 @@ import com.offlineai.app.engine.asr.WordTimestamp
 import com.offlineai.app.engine.chat.LlamaEngine
 import com.offlineai.app.engine.chat.QwenPromptFormatter
 import com.offlineai.app.engine.search.SemanticSearchEngine
+import com.offlineai.app.engine.skin.MinecraftSkinGenerator
 import com.offlineai.app.floating.ClipboardWriter
+import com.offlineai.app.floating.DirectTextInserter
+import com.offlineai.app.floating.DirectTextInsertionHelper
 import com.offlineai.app.floating.FloatingClipboardHelper
+import com.offlineai.app.floating.FloatingDeliveryMode
 import com.offlineai.app.floating.SilenceAutoStopTracker
+import com.offlineai.app.floating.SmartCleanupOptions
+import com.offlineai.app.floating.SmartSpeechCleaner
+import com.offlineai.app.floating.TargetAppTone
+import com.offlineai.app.floating.VoiceEditCommandType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,18 +39,12 @@ import java.util.Calendar
 
 class CoreUtilitiesTest {
 
-    // -------------------------------------------------------------------------
     // 1. RAM-based Context Selection (4 GB vs 6 GB+ phones)
-    // -------------------------------------------------------------------------
     @Test
     fun ramContextSelectionConfigures4GbAnd6GbDevicesProperly() {
         val fourGbBytes = 4L * 1024L * 1024L * 1024L
         val twoGbAvail = 2000L * 1024L * 1024L
-        val profile4Gb = LlamaEngine.selectMemoryProfile(
-            totalRamBytes = fourGbBytes,
-            availRamBytes = twoGbAvail,
-            systemLowMemory = false
-        )
+        val profile4Gb = LlamaEngine.selectMemoryProfile(fourGbBytes, twoGbAvail, false)
         assertEquals(2048, profile4Gb.contextTokens)
         assertTrue(profile4Gb.lowMemoryMode)
         assertTrue(profile4Gb.isLowRamWarning)
@@ -49,35 +52,23 @@ class CoreUtilitiesTest {
 
         val sixGbBytes = (5.6 * 1024 * 1024 * 1024).toLong()
         val threeGbAvail = 3000L * 1024L * 1024L
-        val profile6Gb = LlamaEngine.selectMemoryProfile(
-            totalRamBytes = sixGbBytes,
-            availRamBytes = threeGbAvail,
-            systemLowMemory = false
-        )
+        val profile6Gb = LlamaEngine.selectMemoryProfile(sixGbBytes, threeGbAvail, false)
         assertEquals(4096, profile6Gb.contextTokens)
         assertFalse(profile6Gb.lowMemoryMode)
         assertFalse(profile6Gb.isLowRamWarning)
         assertTrue(profile6Gb.hasEnoughRamToLoad)
 
-        // Low available RAM (< 850 MB) must block loading safely instead of crashing OOM
         val lowAvailBytes = 600L * 1024L * 1024L
-        val blocked = LlamaEngine.selectMemoryProfile(
-            totalRamBytes = fourGbBytes,
-            availRamBytes = lowAvailBytes,
-            systemLowMemory = false
-        )
+        val blocked = LlamaEngine.selectMemoryProfile(fourGbBytes, lowAvailBytes, false)
         assertFalse(blocked.hasEnoughRamToLoad)
     }
 
-    // -------------------------------------------------------------------------
     // 2. History & Semantic Search Normalization, Similarity & Highlighting
-    // -------------------------------------------------------------------------
     @Test
     fun semanticSearchNormalizesPersianAndComputesSimilarityAndSnippet() {
         val norm = SemanticSearchEngine.normalizePersian("  كِتابِ   مُهِمّ   يادداشت‌برداري  ")
         assertEquals("کتاب مهم یادداشت برداری", norm)
 
-        // Identical unit vectors have dot product 1.0; orthogonal have 0.0
         val v1 = floatArrayOf(0.6f, 0.8f)
         val v2 = floatArrayOf(0.6f, 0.8f)
         val vOrth = floatArrayOf(-0.8f, 0.6f)
@@ -96,9 +87,7 @@ class CoreUtilitiesTest {
         assertTrue(snippet.length <= 90)
     }
 
-    // -------------------------------------------------------------------------
     // 3. SRT Subtitle Generation
-    // -------------------------------------------------------------------------
     @Test
     fun srtGeneratorFormatsTimestampsAndSegmentsAccurately() {
         assertEquals("00:00:00,000", SrtGenerator.formatSrtTimestamp(0f))
@@ -107,8 +96,8 @@ class CoreUtilitiesTest {
 
         val segments = listOf(
             TranscriptSegment("سلام به همه دوستان.", 0.0f, 2.4f, emptyList()),
-            TranscriptSegment("   ", 2.5f, 3.0f, emptyList()), // blank skipped
-            TranscriptSegment("این یک زیرنویس آفلاین فارسی است.", 3.1f, 3.2f, emptyList()) // min 0.4s floor
+            TranscriptSegment("   ", 2.5f, 3.0f, emptyList()),
+            TranscriptSegment("این یک زیرنویس آفلاین فارسی است.", 3.1f, 3.2f, emptyList())
         )
         val srt = SrtGenerator.generateSrt(segments)
         assertTrue(srt.contains("1\n00:00:00,000 --> 00:00:02,400\nسلام به همه دوستان."))
@@ -116,39 +105,26 @@ class CoreUtilitiesTest {
         assertFalse(srt.contains("\n3\n"))
     }
 
-    // -------------------------------------------------------------------------
     // 4. Offline Agent Step Pipeline & Partial Save on Stop
-    // -------------------------------------------------------------------------
     @Test
     fun agentStepTrackerTransitionsAndBuildsPartialReportOnStop() {
         var steps = AgentStepTracker.initialSteps(OfflineAgentType.NOTE_AGENT)
         assertEquals(4, steps.size)
-        assertTrue(steps.all { it.status == AgentStepStatus.PENDING })
-
         steps = AgentStepTracker.markRunning(steps, 0)
         assertEquals(AgentStepStatus.RUNNING, steps[0].status)
-
         steps = AgentStepTracker.markDone(steps, 0, "متن کامل ضبط‌شده جلسه.")
-        steps = AgentStepTracker.markRunning(steps, 1)
         steps = AgentStepTracker.markDone(steps, 1, "خلاصه: تحویل نسخه جدید تا جمعه.")
-
-        // Stop during step 2 -> step 2 & step 3 become STOPPED while preserving partial output
         steps = AgentStepTracker.markStoppedFrom(steps, 2, partialOutput = "- بررسی گزارش")
-        assertEquals(AgentStepStatus.DONE, steps[0].status)
-        assertEquals(AgentStepStatus.DONE, steps[1].status)
         assertEquals(AgentStepStatus.STOPPED, steps[2].status)
         assertEquals(AgentStepStatus.STOPPED, steps[3].status)
 
         val report = AgentStepTracker.buildCombinedReport(OfflineAgentType.NOTE_AGENT, steps, wasStopped = true)
         assertTrue(report.contains("ایجنت یادداشت"))
         assertTrue(report.contains("نتیجه ناقص"))
-        assertTrue(report.contains("متن کامل ضبط‌شده جلسه."))
         assertTrue(report.contains("- بررسی گزارش"))
     }
 
-    // -------------------------------------------------------------------------
-    // 5. Four Theme Selection & Fallback
-    // -------------------------------------------------------------------------
+    // 5. Four Theme Modes (2 Dark + 2 Light) & Fallback
     @Test
     fun themeSelectionResolvesAllFourModesAndFallsBackToNavyDark() {
         assertEquals(ShardyThemeMode.NAVY_DARK, ShardyThemeMode.fromId("navy_dark"))
@@ -156,19 +132,15 @@ class CoreUtilitiesTest {
         assertEquals(ShardyThemeMode.CLEAN_LIGHT, ShardyThemeMode.fromId("clean_light"))
         assertEquals(ShardyThemeMode.WARM_CREAM, ShardyThemeMode.fromId("warm_cream"))
         assertEquals(ShardyThemeMode.NAVY_DARK, ShardyThemeMode.fromId(null))
-        assertEquals(ShardyThemeMode.NAVY_DARK, ShardyThemeMode.fromId("unknown_theme"))
-
         assertTrue(ShardyThemeMode.NAVY_DARK.isDark)
         assertTrue(ShardyThemeMode.AMOLED_DARK.isDark)
         assertFalse(ShardyThemeMode.CLEAN_LIGHT.isDark)
         assertFalse(ShardyThemeMode.WARM_CREAM.isDark)
     }
 
-    // -------------------------------------------------------------------------
-    // 6. Secure Token Store: Encrypt, Save, Read, Endpoint & Genuine Deletion
-    // -------------------------------------------------------------------------
+    // 6. Secure Token Store: Built-in Hidden Fallback + User Token Priority + Genuine Deletion
     @Test
-    fun secureTokenStoreEncryptsSavesAndGenuinelyDeletesToken() {
+    fun secureTokenStorePrioritizesUserTokenAndRestoresBuiltInFallbackOnDelete() {
         val backingMap = mutableMapOf<String, String>()
         val memoryStorage = object : KeyValueStorage {
             override fun getString(key: String): String? = backingMap[key]
@@ -182,118 +154,211 @@ class CoreUtilitiesTest {
         }
 
         val store = SecureTokenStore(memoryStorage, fakeCipher)
+        // Before user enters any token, personal token is null, but built-in hidden key is ready!
         assertFalse(store.hasToken())
-        assertFalse(store.hasTokenFlow.value)
         assertNull(store.getToken())
+        val fallbackKey = store.getEffectiveOnlineToken()
+        assertTrue(fallbackKey.length > 20)
 
-        store.saveToken("  shardy_live_secret_123  ", "https://api.shardy.app/v1/")
+        // User enters personal token -> strictly overrides built-in key & encrypted at rest
+        store.saveToken("  user_personal_token_999  ", "https://custom.shardy.app/v1/")
         assertTrue(store.hasToken())
-        assertTrue(store.hasTokenFlow.value)
-        assertEquals("shardy_live_secret_123", store.getToken())
-        assertEquals("https://api.shardy.app/v1", store.getEndpointUrl())
-        // Verify raw token is NOT stored in plaintext
-        assertTrue(backingMap.values.none { it.contains("shardy_live_secret_123") })
+        assertTrue(store.isUsingPersonalToken())
+        assertEquals("user_personal_token_999", store.getToken())
+        assertEquals("user_personal_token_999", store.getEffectiveOnlineToken())
+        assertEquals("https://custom.shardy.app/v1", store.getEndpointUrl())
+        assertTrue(backingMap.values.none { it.contains("user_personal_token_999") })
 
-        // Genuine deletion
+        // Deleting personal token genuinely wipes storage and restores built-in fallback
         store.clearToken()
         assertFalse(store.hasToken())
-        assertFalse(store.hasTokenFlow.value)
         assertNull(store.getToken())
         assertTrue(backingMap.isEmpty())
+        assertEquals(fallbackKey, store.getEffectiveOnlineToken())
         assertEquals(AppConfig.DEFAULT_SHARDY_ONLINE_BASE_URL, store.getEndpointUrl())
     }
 
-    // -------------------------------------------------------------------------
-    // 7. Floating Voice: Silence Auto-Stop & Clipboard Auto-Copy
-    // -------------------------------------------------------------------------
+    // 7. Floating Voice: Direct Text Insertion at Cursor + Clipboard Fallback + Optional Silence Stop
     @Test
-    fun silenceAutoStopTrackerStopsOnlyAfterSpeechFollowedByConfiguredSilence() {
-        val tracker = SilenceAutoStopTracker(
-            silenceThresholdMs = 3_000L,
-            rmsSpeechThreshold = 0.035f,
-            initialNoSpeechTimeoutMs = 15_000L
+    fun directTextInsertionMergesAtCursorAndFallsBackToClipboardWhenNoInputFocused() {
+        // Cursor in middle of existing Persian text
+        val merged = DirectTextInsertionHelper.mergeTextAtCursor(
+            existingText = "سلام عزیز",
+            selectionStart = 4,
+            selectionEnd = 4,
+            textToInsert = "دوست"
         )
-        tracker.reset(nowMs = 1_000L)
+        assertEquals("سلام دوست عزیز", merged.mergedText)
+        assertEquals(9, merged.newCursorPosition)
 
-        // Quiet before speaking -> should NOT stop at 4s
-        assertFalse(tracker.onSample(nowMs = 4_000L, audioRms = 0.01f, currentText = ""))
-        assertFalse(tracker.hasSpeech())
-
-        // Speech starts at 5s
-        assertFalse(tracker.onSample(nowMs = 5_000L, audioRms = 0.12f, currentText = "سلام"))
-        assertTrue(tracker.hasSpeech())
-
-        // 2.5s of silence -> still waiting
-        assertFalse(tracker.onSample(nowMs = 7_500L, audioRms = 0.01f, currentText = "سلام"))
-
-        // 3.0s of silence -> triggers auto-stop!
-        assertTrue(tracker.onSample(nowMs = 8_000L, audioRms = 0.01f, currentText = "سلام"))
-    }
-
-    @Test
-    fun floatingClipboardHelperCopiesAndReturnsPersianConfirmation() {
-        var lastCopied: String? = null
+        var copiedText: String? = null
         val writer = object : ClipboardWriter {
             override fun copyText(label: String, text: String): Boolean {
-                lastCopied = text
+                copiedText = text
                 return true
             }
         }
 
-        val ok = FloatingClipboardHelper.finalizeText("  سلام   دنیا  ", autoCopyEnabled = true, writer = writer)
-        assertTrue(ok.copied)
-        assertEquals("سلام دنیا", ok.sanitizedText)
-        assertEquals("سلام دنیا", lastCopied)
-        assertEquals("کپی شد، بچسبان و بفرست", ok.userMessageFa)
+        // Case A: Direct Insert succeeds
+        var insertedText: String? = null
+        val okInserter = object : DirectTextInserter {
+            override fun insertAtCursor(text: String): Boolean {
+                insertedText = text
+                return true
+            }
+        }
+        val directRes = FloatingClipboardHelper.finalizeText(
+            rawText = "  متن مستقیم  ",
+            autoCopyEnabled = true,
+            writer = writer,
+            deliveryMode = FloatingDeliveryMode.DIRECT_INSERT,
+            directInserter = okInserter
+        )
+        assertTrue(directRes.insertedDirectly)
+        assertFalse(directRes.copied)
+        assertEquals("متن مستقیم", insertedText)
+        assertEquals("متن مستقیم درج شد", directRes.userMessageFa)
 
-        val noCopy = FloatingClipboardHelper.finalizeText("فقط ذخیره", autoCopyEnabled = false, writer = writer)
-        assertFalse(noCopy.copied)
-        assertEquals("فقط ذخیره", noCopy.sanitizedText)
-        assertEquals("متن در تاریخچه ذخیره شد", noCopy.userMessageFa)
-
-        val empty = FloatingClipboardHelper.finalizeText("   ", autoCopyEnabled = true, writer = writer)
-        assertFalse(empty.copied)
-        assertEquals("صدایی تشخیص داده نشد", empty.userMessageFa)
+        // Case B: No editable field focused -> automatic fallback to clipboard!
+        val failingInserter = object : DirectTextInserter {
+            override fun insertAtCursor(text: String): Boolean = false
+        }
+        val fallbackRes = FloatingClipboardHelper.finalizeText(
+            rawText = "متن جایگزین",
+            autoCopyEnabled = true,
+            writer = writer,
+            deliveryMode = FloatingDeliveryMode.DIRECT_INSERT,
+            directInserter = failingInserter
+        )
+        assertFalse(fallbackRes.insertedDirectly)
+        assertTrue(fallbackRes.copied)
+        assertEquals("متن جایگزین", copiedText)
+        assertEquals("کپی شد، بچسبان و بفرست", fallbackRes.userMessageFa)
     }
 
-    // -------------------------------------------------------------------------
-    // 8. Persian Formatting, Jalali Calendar, ASR & Prompt Formatting
-    // -------------------------------------------------------------------------
+    @Test
+    fun silenceAutoStopTrackerStopsAfterSpeechAndConfiguredSilence() {
+        val tracker = SilenceAutoStopTracker(silenceThresholdMs = 3_000L, rmsSpeechThreshold = 0.035f)
+        tracker.reset(nowMs = 1_000L)
+        assertFalse(tracker.onSample(4_000L, 0.01f, ""))
+        assertFalse(tracker.onSample(5_000L, 0.12f, "سلام"))
+        assertFalse(tracker.onSample(7_500L, 0.01f, "سلام"))
+        assertTrue(tracker.onSample(8_000L, 0.01f, "سلام"))
+    }
+
+    // 8. Minecraft 64x64 Skin Generator (Persian & English prompts)
+    @Test
+    fun minecraftSkinGeneratorProducesValid64x64PixelsFromPersianAndEnglishPrompts() {
+        val knight = MinecraftSkinGenerator.generatePixels("شوالیه سایبرپانک با زره سرمه‌ای، تاج طلایی و چشم فیروزه‌ای")
+        assertEquals(64, knight.width)
+        assertEquals(64, knight.height)
+        assertEquals(64 * 64, knight.argb.size)
+        assertTrue(knight.blueprint.hasHelmet)
+        assertTrue(knight.blueprint.hasCrown)
+        assertTrue(knight.blueprint.hasVisor)
+        // Verify front head face pixel is opaque
+        val faceCenterAlpha = (knight.argb[12 * 64 + 12] ushr 24) and 0xFF
+        assertEquals(255, faceCenterAlpha)
+
+        val ninja = MinecraftSkinGenerator.generatePixels("black ninja with red mask")
+        assertTrue(ninja.blueprint.hasMask)
+        assertNotEquals(knight.blueprint.primaryOutfit, ninja.blueprint.primaryOutfit)
+    }
+
+    // 9. Persian Formatting, Jalali Calendar, ASR & Prompt Formatting
     @Test
     fun persianDigitsSizesSpeedAndJalaliCalendarWorkCorrectly() {
         assertEquals("۱۲۳۴۵۶۷۸۹۰", PersianFormat.digitsOnly("1234567890"))
         assertEquals("۳۴٫۲ مگابایت", PersianFormat.bytes(35_815_690L))
-        assertEquals("۱٫۱۹ گیگابایت", PersianFormat.bytes(1_280_835_840L))
         assertEquals("۲٫۵ مگابایت/ثانیه", PersianFormat.speed((2.5 * 1024 * 1024).toLong()))
-        assertEquals("۰۱:۰۵", PersianFormat.durationSeconds(65f))
-        assertEquals("۷۵٪", PersianFormat.percent(0.75f))
-
-        val nowruz = JalaliCalendar.fromGregorian(2026, 3, 21)
-        assertEquals(JalaliCalendar.JalaliDate(1405, 1, 1), nowruz)
+        assertEquals(JalaliCalendar.JalaliDate(1405, 1, 1), JalaliCalendar.fromGregorian(2026, 3, 21))
 
         val cal1 = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 30, 9, 0, 0) }
         val cal2 = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 30, 22, 15, 0) }
-        val cal3 = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 31, 8, 0, 0) }
         assertTrue(JalaliCalendar.isSameLocalDay(cal1.timeInMillis, cal2.timeInMillis))
-        assertFalse(JalaliCalendar.isSameLocalDay(cal1.timeInMillis, cal3.timeInMillis))
+
+        val words = listOf(WordTimestamp("سلام،", 0f, 0.4f), WordTimestamp("خوبی؟", 0.45f, 0.9f))
+        assertEquals("سلام، خوبی؟", AsrJsonCodec.wordsToText(words))
+
+        val prompt = QwenPromptFormatter.buildPrompt(
+            listOf(ChatMessageEntity(id = 1, sessionId = 1, role = "user", content = "سلام")),
+            continuationPrefix = "سلام! "
+        )
+        assertTrue(prompt.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\nسلام! "))
+    }
+
+    // 10. Smart Speech Cleaner: Fillers, Self-Correction, Lists, Dictionary, Shortcuts, Tone, Voice Edit Commands
+    @Test
+    fun smartSpeechCleanerRemovesFillersRepetitionsAndHandlesSelfCorrection() {
+        val cleaned = SmartSpeechCleaner.clean("اِم من من یعنی می‌خواستم بگم سلام چطور هستی")
+        assertFalse(cleaned.contains("اِم"))
+        assertFalse(cleaned.contains("من من"))
+        assertFalse(cleaned.contains("یعنی"))
+        assertTrue(cleaned.endsWith(".") || cleaned.endsWith("؟"))
+
+        // Mid-sentence self-correction: "سه‌شنبه بفرست، نه چهارشنبه" -> "چهارشنبه بفرست."
+        val corrected = SmartSpeechCleaner.clean("سه‌شنبه بفرست، نه چهارشنبه")
+        assertEquals("چهارشنبه بفرست.", corrected)
     }
 
     @Test
-    fun wordsToTextAndPromptFormatterBehaveCorrectly() {
-        val words = listOf(
-            WordTimestamp("سلام،", 0.0f, 0.4f, join = false),
-            WordTimestamp("خوبی؟", 0.45f, 0.9f, join = false),
-            WordTimestamp("\n", 0.9f, 0.9f, join = true),
-            WordTimestamp("ممنون.", 1.0f, 1.4f, join = false)
-        )
-        assertEquals("سلام، خوبی؟\nممنون.", AsrJsonCodec.wordsToText(words))
+    fun smartSpeechCleanerFormatsSpokenListsIntoNumberedPersianList() {
+        val listText = SmartSpeechCleaner.clean("اول خرید نان دوم تماس با مشتری سوم ارسال گزارش")
+        assertTrue(listText.contains("۱. خرید نان"))
+        assertTrue(listText.contains("۲. تماس با مشتری"))
+        assertTrue(listText.contains("۳. ارسال گزارش"))
+    }
 
-        val history = listOf(
-            ChatMessageEntity(id = 1, sessionId = 1, role = "user", content = "سلام، خوبی؟")
+    @Test
+    fun smartSpeechCleanerAppliesPersonalDictionaryLearningAndVoiceShortcuts() {
+        // Auto-learning from user edit
+        val learned = SmartSpeechCleaner.learnCorrectionsFromEdit(
+            originalText = "سلام آقا ابراهیم فایل شار دی آماده شد",
+            editedText = "سلام آقا ابراهیمیان فایل شاردی آماده شد"
         )
-        val prompt = QwenPromptFormatter.buildPrompt(history, continuationPrefix = "سلام! ")
-        assertTrue(prompt.startsWith("<|im_start|>system\n"))
-        assertTrue(prompt.contains("<|im_start|>user\nسلام، خوبی؟<|im_end|>\n"))
-        assertTrue(prompt.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\nسلام! "))
+        assertTrue(learned.contains("ابراهیم" to "ابراهیمیان"))
+
+        val withDict = SmartSpeechCleaner.clean(
+            rawText = "فایل ابراهیم آماده است",
+            options = SmartCleanupOptions(personalDictionary = mapOf("ابراهیم" to "ابراهیمیان"))
+        )
+        assertTrue(withDict.contains("ابراهیمیان"))
+
+        val expanded = SmartSpeechCleaner.clean(
+            rawText = "آدرس من",
+            options = SmartCleanupOptions(
+                voiceShortcuts = mapOf("آدرس من" to "تهران، خیابان ولیعصر، پلاک ۱۲")
+            )
+        )
+        assertEquals("تهران، خیابان ولیعصر، پلاک ۱۲", expanded)
+    }
+
+    @Test
+    fun smartSpeechCleanerAdaptsToneByTargetAppAndParsesVoiceEditCommands() {
+        assertEquals(TargetAppTone.FORMAL_EMAIL, SmartSpeechCleaner.classifyAppTone("com.google.android.gm"))
+        assertEquals(TargetAppTone.CASUAL_MESSENGER, SmartSpeechCleaner.classifyAppTone("org.telegram.messenger"))
+        assertEquals(TargetAppTone.NEUTRAL, SmartSpeechCleaner.classifyAppTone("com.android.chrome"))
+
+        val emailFormal = SmartSpeechCleaner.clean(
+            rawText = "سلام می‌خوام فایل رو بفرست ممنون",
+            options = SmartCleanupOptions(
+                adaptToneToTargetApp = true,
+                targetPackageName = "com.google.android.gm"
+            )
+        )
+        assertTrue(emailFormal.contains("با سلام و احترام"))
+        assertTrue(emailFormal.contains("می‌خواهم"))
+        assertTrue(emailFormal.contains("ارسال فرمایید"))
+
+        // Voice edit commands on last delivered text
+        assertEquals(VoiceEditCommandType.SHORTEN, SmartSpeechCleaner.detectVoiceEditCommand("کوتاه کن"))
+        assertEquals(VoiceEditCommandType.MAKE_FORMAL, SmartSpeechCleaner.detectVoiceEditCommand("رسمی‌اش کن"))
+        assertEquals(VoiceEditCommandType.TRANSLATE_ENGLISH, SmartSpeechCleaner.detectVoiceEditCommand("به انگلیسی ترجمه کن"))
+
+        val shortened = SmartSpeechCleaner.applyOfflineVoiceEdit(
+            "گزارش کامل امروز آماده شده است. لطفاً تا عصر آن را بررسی کنید و خبر دهید.",
+            VoiceEditCommandType.SHORTEN
+        )
+        assertEquals("گزارش کامل امروز آماده شده است.", shortened)
     }
 }

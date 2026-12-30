@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.offlineai.app.floating.FloatingBubbleSettings
+import com.offlineai.app.floating.FloatingDeliveryMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -23,26 +24,26 @@ enum class ShardyThemeMode(
 ) {
     NAVY_DARK(
         id = "navy_dark",
-        titleFa = "دارک سرمه‌ای",
-        subtitleFa = "پیش‌فرض با گرادیان فیروزه‌ای تا بنفش",
+        titleFa = "سرمه‌ای تیره",
+        subtitleFa = "فیروزه‌ای تا بنفش",
         isDark = true
     ),
     AMOLED_DARK(
         id = "amoled_dark",
-        titleFa = "دارک مشکی AMOLED",
-        subtitleFa = "مشکی خالص با نور بنفش ملایم",
+        titleFa = "مشکی AMOLED",
+        subtitleFa = "مشکی خالص و بنفش",
         isDark = true
     ),
     CLEAN_LIGHT(
         id = "clean_light",
-        titleFa = "روشن سفید تمیز",
-        subtitleFa = "خوانا در نور روز با فیروزه‌ای",
+        titleFa = "سفید تمیز",
+        subtitleFa = "خوانا با فیروزه‌ای",
         isDark = false
     ),
     WARM_CREAM(
         id = "warm_cream",
-        titleFa = "روشن کرمی گرم",
-        subtitleFa = "پس‌زمینه کرمی نرم با بنفش ملایم",
+        titleFa = "کرمی گرم",
+        subtitleFa = "نرم با بنفش ملایم",
         isDark = false
     );
 
@@ -73,9 +74,13 @@ class PreferencesRepository(private val context: Context) {
 
         val FLOATING_SIZE_DP = intPreferencesKey("floating_size_dp")
         val FLOATING_OPACITY = floatPreferencesKey("floating_opacity")
+        val FLOATING_SILENCE_AUTO_STOP = booleanPreferencesKey("floating_silence_auto_stop")
         val FLOATING_SILENCE_SEC = intPreferencesKey("floating_silence_sec")
         val FLOATING_AUTO_COPY = booleanPreferencesKey("floating_auto_copy")
+        val FLOATING_DELIVERY_MODE = stringPreferencesKey("floating_delivery_mode")
         val FLOATING_BUBBLE_FONT_SP = floatPreferencesKey("floating_bubble_font_sp")
+        val FLOATING_SMART_CLEANUP = booleanPreferencesKey("floating_smart_cleanup")
+        val FLOATING_TONE_ADAPT = booleanPreferencesKey("floating_tone_adapt")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -93,10 +98,14 @@ class PreferencesRepository(private val context: Context) {
             onlinePrivacyAcknowledged = prefs[Keys.ONLINE_PRIVACY_ACK] ?: false,
             floatingSettings = FloatingBubbleSettings(
                 sizeDp = (prefs[Keys.FLOATING_SIZE_DP] ?: 60).coerceIn(48, 76),
-                opacity = (prefs[Keys.FLOATING_OPACITY] ?: 0.95f).coerceIn(0.45f, 1.0f),
+                opacity = (prefs[Keys.FLOATING_OPACITY] ?: 0.96f).coerceIn(0.45f, 1.0f),
+                silenceAutoStopEnabled = prefs[Keys.FLOATING_SILENCE_AUTO_STOP] ?: false,
                 silenceTimeoutSec = (prefs[Keys.FLOATING_SILENCE_SEC] ?: 3).coerceIn(2, 6),
                 autoCopyEnabled = prefs[Keys.FLOATING_AUTO_COPY] ?: true,
-                bubbleFontSizeSp = (prefs[Keys.FLOATING_BUBBLE_FONT_SP] ?: 15f).coerceIn(13f, 22f)
+                deliveryMode = FloatingDeliveryMode.fromId(prefs[Keys.FLOATING_DELIVERY_MODE]),
+                bubbleFontSizeSp = (prefs[Keys.FLOATING_BUBBLE_FONT_SP] ?: 15f).coerceIn(13f, 22f),
+                smartCleanupEnabled = prefs[Keys.FLOATING_SMART_CLEANUP] ?: true,
+                toneAdaptEnabled = prefs[Keys.FLOATING_TONE_ADAPT] ?: true
             )
         )
     }
@@ -106,7 +115,6 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.THEME_MODE] = mode.id
             it[Keys.LEGACY_IS_DARK] = mode.isDark
         }
-        // Mirror lightweight theme id for AppWidget RemoteViews immediate sync
         context.getSharedPreferences("shardy_widget_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("theme_mode", mode.id)
@@ -133,6 +141,10 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.FLOATING_OPACITY] = opacity.coerceIn(0.45f, 1.0f) }
     }
 
+    suspend fun setFloatingSilenceAutoStop(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_SILENCE_AUTO_STOP] = enabled }
+    }
+
     suspend fun setFloatingSilenceSec(seconds: Int) {
         context.dataStore.edit { it[Keys.FLOATING_SILENCE_SEC] = seconds.coerceIn(2, 6) }
     }
@@ -141,7 +153,19 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.FLOATING_AUTO_COPY] = enabled }
     }
 
+    suspend fun setFloatingDeliveryMode(mode: FloatingDeliveryMode) {
+        context.dataStore.edit { it[Keys.FLOATING_DELIVERY_MODE] = mode.id }
+    }
+
     suspend fun setFloatingBubbleFontSp(sizeSp: Float) {
         context.dataStore.edit { it[Keys.FLOATING_BUBBLE_FONT_SP] = sizeSp.coerceIn(13f, 22f) }
+    }
+
+    suspend fun setFloatingSmartCleanup(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_SMART_CLEANUP] = enabled }
+    }
+
+    suspend fun setFloatingToneAdapt(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_TONE_ADAPT] = enabled }
     }
 }

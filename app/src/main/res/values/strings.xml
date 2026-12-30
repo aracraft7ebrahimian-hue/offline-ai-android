@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Shardy</string>
-    <string name="widget_small_desc">میانبر سریع یادداشت صوتی و چت شاردی</string>
-    <string name="widget_medium_desc">ویجت شاردی برای یادداشت صوتی فوری و گفتگوی سریع</string>
+    <string name="widget_small_desc">ضبط سریع یادداشت صوتی و باز کردن مستقیم چت شاردی</string>
+    <string name="widget_medium_desc">ویجت دستیار هوشمند شاردی با دسترسی سریع به یادداشت صوتی و چت</string>
+    <string name="accessibility_service_label">درج مستقیم متن شاردی</string>
+    <string name="accessibility_service_description">فقط برای درج مستقیم متن تبدیل‌شده از صدای آفلاین شما در کادر نوشتاری برنامه فعلی استفاده می‌شود. شاردی هیچ متنی از برنامه‌های دیگر نمی‌خواند، ذخیره نمی‌کند و به بیرون نمی‌فرستد.</string>
 </resources>

@@ -403,10 +403,20 @@ fun ResultScreen(
                     onClick = {
                         scope.launch {
                             val cleanTitle = titleText.trim().ifEmpty { "متن ذخیره‌شده" }
+                            val previousText = entity?.text.orEmpty()
                             val ok = historyRepository.updateText(transcriptionId, cleanTitle, bodyText)
                             if (ok) {
                                 hasUnsavedChanges = false
-                                onShowMessage("تغییرات در تاریخچه ذخیره شد.")
+                                val learned = com.offlineai.app.floating.SmartSpeechCleaner.learnCorrectionsFromEdit(previousText, bodyText)
+                                if (learned.isNotEmpty()) {
+                                    val appContainer = (context.applicationContext as? com.offlineai.app.OfflineAiApp)?.container
+                                    for ((spoken, preferred) in learned) {
+                                        appContainer?.floatingLexiconRepository?.addDictionaryEntry(spoken, preferred, learned = true)
+                                    }
+                                    onShowMessage("ذخیره شد و اصلاح شما در دیکشنری شخصی یاد گرفته شد.")
+                                } else {
+                                    onShowMessage("تغییرات در تاریخچه ذخیره شد.")
+                                }
                             }
                         }
                     },

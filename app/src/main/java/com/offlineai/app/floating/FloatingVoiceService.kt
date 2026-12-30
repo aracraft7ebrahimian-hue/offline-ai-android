@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,6 +27,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -46,6 +48,7 @@ import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.asr.WordTimestamp
 import com.offlineai.app.ui.navigation.NavRoutes
 import com.offlineai.app.widget.ShardyWidgetHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,14 +67,12 @@ import kotlin.math.sqrt
 /**
  * Floating Offline Voice-to-Text Overlay Service for Shardy.
  *
- * Designed for 4 GB phones & zero idle battery drain:
- * - Uses pure lightweight Android Views (no Compose tree in Service).
- * - When idle, NO microphone, NO audio thread, and NO ASR processing run.
- * - Tapping the floating Shardy icon starts 16 kHz mono offline TinyASR recording with live
- *   waveform and real-time Persian text bubble.
- * - Tapping again or pausing speech for the configured silence timeout ends recording, releases
- *   all audio resources, auto-copies final text to clipboard ("کپی شد، بچسبان و بفرست"), and saves
- *   the record to Shardy's local Room history tagged "شناور".
+ * Key guarantees:
+ * - Pure transparent circular Shardy logo (zero dark square border).
+ * - Prominent "قطع و کپی" / "قطع و درج" button directly inside the live recording bubble.
+ * - Optional Direct Text Insertion via AccessibilityService with automatic clipboard fallback.
+ * - Optional silence auto-stop (off by default unless enabled in Settings).
+ * - Zero processing / zero battery drain when idle.
  */
 class FloatingVoiceService : Service() {
 
@@ -114,10 +115,8 @@ class FloatingVoiceService : Service() {
     private var bubbleSettings = FloatingBubbleSettings()
     private var vazirFont: Typeface? = null
 
-    // Overlay views
     private var bubbleView: FrameLayout? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
-    private var logoImageView: ImageView? = null
     private var recordingRingView: View? = null
 
     private var liveBubbleView: LinearLayout? = null
@@ -125,16 +124,18 @@ class FloatingVoiceService : Service() {
     private var liveTextView: TextView? = null
     private var liveStatusView: TextView? = null
     private var liveWaveformView: FloatingWaveformView? = null
+    private var liveStopActionBtn: TextView? = null
 
     private var dismissZoneView: FrameLayout? = null
     private var menuView: LinearLayout? = null
     private var toastPillView: TextView? = null
 
-    // Recording state
     @Volatile
     private var isRecording = false
     private var recordingJob: Job? = null
     private var liveSession: TinyAsrEngine.LiveAsrSession? = null
+    private var committedWordsSnapshot = mutableListOf<WordTimestamp>()
+    private var latestLiveText = ""
     private var recordingStartMs: Long = 0L
     private var pulseAnimator: ValueAnimator? = null
     private var hideToastRunnable: Runnable? = null
@@ -207,11 +208,12 @@ class FloatingVoiceService : Service() {
     }
 
     private fun buildNotification(recording: Boolean, iconHidden: Boolean): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
         val openPending = PendingIntent.getActivity(
-            this, 10, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            this, 10,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val stopPending = PendingIntent.getService(
@@ -226,9 +228,9 @@ class FloatingVoiceService : Service() {
             else -> "آیکون شناور شاردی فعال است"
         }
         val text = when {
-            recording -> "برای پایان ضبط روی آیکون بزنید یا لحظه‌ای مکث کنید"
+            recording -> "برای پایان ضبط دکمه «قطع و کپی» یا خود آیکون را بزنید"
             iconHidden -> "برای نمایش دوباره آیکون روی دکمه زیر بزنید"
-            else -> "آماده ضبط آفلاین • در حالت عادی بدون مصرف باتری"
+            else -> "آماده ضبط آفلاین • بدون مصرف باتری در حالت عادی"
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -278,12 +280,14 @@ class FloatingVoiceService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Throwable) {
-            // Fallback notification update without crashing
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIFICATION_ID, notification)
         }
     }
 
+    /**
+     * Pure transparent-edge circular floating Shardy logo (NO dark square background!).
+     */
     private fun ensureBubbleAttached() {
         if (bubbleView != null) return
 
@@ -297,12 +301,14 @@ class FloatingVoiceService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dm.widthPixels - sizePx - dp(14)
+            x = dm.widthPixels - sizePx - dp(12)
             y = (dm.heightPixels * 0.38f).roundToInt()
         }
 
         val root = FrameLayout(this).apply {
             alpha = bubbleSettings.opacity
+            setBackgroundColor(Color.TRANSPARENT)
+            clipChildren = false
             clipToPadding = false
         }
 
@@ -316,39 +322,32 @@ class FloatingVoiceService : Service() {
         }
         root.addView(ring, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        val logoFrame = FrameLayout(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#061532"), Color.parseColor("#112246"))
-            ).apply {
-                shape = GradientDrawable.OVAL
-                setStroke(dp(2), Color.parseColor("#22D3EE"))
-            }
-            elevation = dp(8).toFloat()
-            val pad = dp(5)
-            setPadding(pad, pad, pad, pad)
-        }
-
+        // Transparent circular cutout logo with oval outline shadow — ZERO dark square around icon!
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.shardy_logo)
+            setImageResource(R.drawable.shardy_logo_circle)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.TRANSPARENT)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            clipToOutline = true
+            elevation = dp(6).toFloat()
         }
-        logoFrame.addView(logo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        val innerLp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ).apply {
-            val m = dp(3)
-            setMargins(m, m, m, m)
-        }
-        root.addView(logoFrame, innerLp)
+        val pad = dp(3)
+        root.addView(
+            logo,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                setMargins(pad, pad, pad, pad)
+            }
+        )
 
         attachTouchHandler(root, params)
 
         bubbleView = root
         bubbleParams = params
-        logoImageView = logo
         recordingRingView = ring
 
         runCatching { windowManager.addView(root, params) }
@@ -365,6 +364,13 @@ class FloatingVoiceService : Service() {
             runCatching { windowManager.updateViewLayout(view, params) }
         }
         liveTextView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp)
+        liveStopActionBtn?.text = stopButtonLabel()
+    }
+
+    private fun stopButtonLabel(): String {
+        val canDirect = bubbleSettings.deliveryMode == FloatingDeliveryMode.DIRECT_INSERT &&
+            ShardyTextInsertAccessibilityService.isServiceEnabled(this)
+        return if (canDirect) "قطع و درج" else "قطع و کپی"
     }
 
     private fun attachTouchHandler(view: View, params: WindowManager.LayoutParams) {
@@ -446,11 +452,7 @@ class FloatingVoiceService : Service() {
         val dm = resources.displayMetrics
         val startX = params.x
         val margin = dp(10)
-        val endX = if (startX + params.width / 2 < dm.widthPixels / 2) {
-            margin
-        } else {
-            dm.widthPixels - params.width - margin
-        }
+        val endX = if (startX + params.width / 2 < dm.widthPixels / 2) margin else dm.widthPixels - params.width - margin
         ValueAnimator.ofInt(startX, endX).apply {
             duration = 220L
             interpolator = DecelerateInterpolator()
@@ -483,8 +485,7 @@ class FloatingVoiceService : Service() {
         zone.addView(cross, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val lp = WindowManager.LayoutParams(
-            dp(64),
-            dp(64),
+            dp(64), dp(64),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
@@ -497,9 +498,8 @@ class FloatingVoiceService : Service() {
     }
 
     private fun highlightDismissZone(active: Boolean) {
-        val zone = dismissZoneView ?: return
         val scale = if (active) 1.22f else 1.0f
-        zone.animate().scaleX(scale).scaleY(scale).setDuration(100L).start()
+        dismissZoneView?.animate()?.scaleX(scale)?.scaleY(scale)?.setDuration(100L)?.start()
     }
 
     private fun hideDismissZone() {
@@ -516,8 +516,8 @@ class FloatingVoiceService : Service() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#F20F172A"))
-                setStroke(dp(1), Color.parseColor("#5522D3EE"))
+                setColor(Color.parseColor("#F50B162C"))
+                setStroke(dp(1), Color.parseColor("#6622D3EE"))
             }
             elevation = dp(10).toFloat()
             val p = dp(8)
@@ -569,9 +569,7 @@ class FloatingVoiceService : Service() {
             if (ev.action == MotionEvent.ACTION_OUTSIDE) {
                 dismissQuickMenu()
                 true
-            } else {
-                false
-            }
+            } else false
         }
 
         menuView = menu
@@ -592,9 +590,7 @@ class FloatingVoiceService : Service() {
     }
 
     private fun hideIconTemporarily() {
-        if (isRecording) {
-            stopRecordingInternal(finalizeResult = true)
-        }
+        if (isRecording) stopRecordingInternal(finalizeResult = true)
         dismissQuickMenu()
         removeLiveBubble()
         bubbleView?.visibility = View.GONE
@@ -612,9 +608,6 @@ class FloatingVoiceService : Service() {
         }
     }
 
-    private var committedWordsSnapshot = mutableListOf<WordTimestamp>()
-    private var latestLiveText = ""
-
     private fun startRecordingInternal() {
         if (isRecording) return
 
@@ -622,7 +615,7 @@ class FloatingVoiceService : Service() {
             this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMic) {
-            showToastPill("اجازه میکروفون داده نشده؛ از شاردی فعال کنید")
+            showToastPill("اجازه میکروفون داده نشده؛ از تنظیمات شاردی فعال کنید")
             openAppRoute(NavRoutes.SETTINGS)
             return
         }
@@ -639,16 +632,16 @@ class FloatingVoiceService : Service() {
         recordingStartMs = SystemClock.elapsedRealtime()
         startOrUpdateForeground(recording = true, iconHidden = false)
         startPulseAnimation()
-        showLiveBubble("در حال آماده‌سازی میکروفون...")
+        showLiveBubble("در حال آماده‌سازی...")
+
+        val useSilenceAutoStop = bubbleSettings.silenceAutoStopEnabled
+        val silenceTracker = SilenceAutoStopTracker(
+            silenceThresholdMs = bubbleSettings.silenceTimeoutMs
+        ).also { it.reset(SystemClock.elapsedRealtime()) }
 
         recordingJob = serviceScope.launch {
             var latestPartial = ""
-            val silenceTracker = SilenceAutoStopTracker(
-                silenceThresholdMs = bubbleSettings.silenceTimeoutMs
-            ).also { it.reset(SystemClock.elapsedRealtime()) }
-
             try {
-                // Free heavy chat model if loaded so 4 GB phones stay smooth
                 if (container.llamaEngine.isLoaded) {
                     withContext(Dispatchers.IO) { runCatching { container.llamaEngine.unload() } }
                 }
@@ -696,25 +689,25 @@ class FloatingVoiceService : Service() {
                         latestLiveText = combined
                         if (changed) {
                             mainHandler.post {
-                                updateLiveBubbleText(status = "در حال ضبط آفلاین...", body = combined)
+                                updateLiveBubbleText(status = "ضبط آفلاین فعال", body = combined)
                             }
                         }
 
-                        // Normalize visual amplitude back to approximate RMS scale for silence detector
-                        val approxRms = latestVisualAmp / 4.5f
-                        val shouldStop = silenceTracker.onSample(
-                            nowMs = SystemClock.elapsedRealtime(),
-                            audioRms = approxRms,
-                            currentText = combined
-                        )
-                        if (shouldStop && isRecording) {
-                            mainHandler.post {
-                                stopRecordingInternal(finalizeResult = true)
+                        // Optional silence auto-stop (ONLY if user enabled it in Settings)
+                        if (useSilenceAutoStop) {
+                            val approxRms = latestVisualAmp / 4.5f
+                            val shouldStop = silenceTracker.onSample(
+                                nowMs = SystemClock.elapsedRealtime(),
+                                audioRms = approxRms,
+                                currentText = combined
+                            )
+                            if (shouldStop && isRecording) {
+                                mainHandler.post { stopRecordingInternal(finalizeResult = true) }
                             }
                         }
                     }
                 )
-            } catch (t: kotlinx.coroutines.CancellationException) {
+            } catch (_: CancellationException) {
                 // Normal stop cancellation
             } catch (t: Throwable) {
                 isRecording = false
@@ -726,12 +719,15 @@ class FloatingVoiceService : Service() {
         }
     }
 
+    @Volatile
+    private var lastDeliveredText: String = ""
+    private var processingAnimator: ValueAnimator? = null
+
     private fun stopRecordingInternal(finalizeResult: Boolean) {
         if (!isRecording && liveSession == null) return
         isRecording = false
         stopPulseAnimation()
 
-        // Cancel coroutine to immediately stop & release AudioRecord (zero idle battery drain)
         recordingJob?.cancel()
         recordingJob = null
 
@@ -749,9 +745,12 @@ class FloatingVoiceService : Service() {
             return
         }
 
+        // Enter distinct PROCESSING state (violet breathing ring + status indicator)
+        startProcessingAnimation()
         val fallbackText = latestLiveText
         val wordsCopy = committedWordsSnapshot.toMutableList()
-        updateLiveBubbleText(status = "در حال نهایی‌سازی...", body = fallbackText)
+        liveStopActionBtn?.isEnabled = false
+        updateLiveBubbleText(status = "در حال پردازش و تمیز کردن متن...", body = fallbackText)
 
         serviceScope.launch {
             val finalWords = withContext(Dispatchers.IO) {
@@ -768,23 +767,92 @@ class FloatingVoiceService : Service() {
                     }
                 }
                 runCatching { session.close() }
-                // Release ASR model from RAM right after finishing so idle memory/battery stays zero
                 runCatching { container.tinyAsrEngine.unload() }
                 wordsCopy
             }
 
+            val rawSpoken = AsrJsonCodec.wordsToText(finalWords).ifBlank { fallbackText }.trim()
+
+            // Check if user spoke a Voice Edit Command targeting the previous text
+            val editCmd = SmartSpeechCleaner.detectVoiceEditCommand(rawSpoken)
+            var processedText = rawSpoken
+            var customErrorToast: String? = null
+
+            if (editCmd != null && lastDeliveredText.isNotBlank()) {
+                if (editCmd == VoiceEditCommandType.TRANSLATE_ENGLISH) {
+                    if (container.modelManager.offlineChatModelFile() != null) {
+                        updateLiveBubbleText(status = "در حال ترجمه آفلاین به انگلیسی...", body = lastDeliveredText)
+                        val translated: String? = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val (resText, _) = container.llamaEngine.runSinglePrompt(
+                                    systemPrompt = "Translate the user's Persian text into natural, concise English. Return ONLY the English translation without explanation.",
+                                    userPrompt = lastDeliveredText,
+                                    maxTokens = 256,
+                                    onTokenChunk = {}
+                                )
+                                container.llamaEngine.unload()
+                                resText.trim()
+                            }.getOrNull()
+                        }
+                        if (!translated.isNullOrBlank()) {
+                            processedText = translated
+                        } else {
+                            customErrorToast = "ترجمه آفلاین ناموفق بود؛ رم گوشی را بررسی کنید"
+                            processedText = ""
+                        }
+                    } else {
+                        customErrorToast = "برای ترجمه به انگلیسی، هسته چت آفلاین را از صفحه مدل‌ها دانلود کنید"
+                        processedText = ""
+                    }
+                } else {
+                    processedText = SmartSpeechCleaner.applyOfflineVoiceEdit(lastDeliveredText, editCmd)
+                }
+            } else if (rawSpoken.isNotBlank()) {
+                val (dictMap, shortcutsMap) = withContext(Dispatchers.IO) {
+                    val d = runCatching { container.floatingLexiconRepository.getDictionaryMap() }.getOrDefault(emptyMap())
+                    val s = runCatching { container.floatingLexiconRepository.getShortcutsMap() }.getOrDefault(emptyMap())
+                    d to s
+                }
+                val hostPkg = if (bubbleSettings.toneAdaptEnabled) {
+                    ShardyTextInsertAccessibilityService.getActiveHostPackageName()
+                } else null
+
+                processedText = SmartSpeechCleaner.clean(
+                    rawText = rawSpoken,
+                    options = SmartCleanupOptions(
+                        enabled = bubbleSettings.smartCleanupEnabled,
+                        adaptToneToTargetApp = bubbleSettings.toneAdaptEnabled,
+                        targetPackageName = hostPkg,
+                        personalDictionary = dictMap,
+                        voiceShortcuts = shortcutsMap
+                    )
+                )
+            }
+
+            stopProcessingAnimation()
             removeLiveBubble()
             startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
 
-            val rawText = AsrJsonCodec.wordsToText(finalWords).ifBlank { fallbackText }
+            if (customErrorToast != null) {
+                showToastPill(customErrorToast)
+                return@launch
+            }
+
+            val directInserter = object : DirectTextInserter {
+                override fun insertAtCursor(text: String): Boolean =
+                    ShardyTextInsertAccessibilityService.insertTextAtCursor(text)
+            }
             val outcome = FloatingClipboardHelper.finalizeText(
-                rawText = rawText,
+                rawText = processedText,
                 autoCopyEnabled = bubbleSettings.autoCopyEnabled,
                 writer = AndroidClipboardWriter(this@FloatingVoiceService),
-                label = "Shardy"
+                label = "Shardy",
+                deliveryMode = bubbleSettings.deliveryMode,
+                directInserter = directInserter
             )
 
             if (outcome.sanitizedText.isNotBlank()) {
+                lastDeliveredText = outcome.sanitizedText
                 val segment = AsrJsonCodec.buildSegmentFromWords(finalWords)
                 val segmentsJson = AsrJsonCodec.segmentsToJson(listOfNotNull(segment))
                 withContext(Dispatchers.IO) {
@@ -804,6 +872,45 @@ class FloatingVoiceService : Service() {
         }
     }
 
+    private fun startProcessingAnimation() {
+        val ring = recordingRingView ?: return
+        ring.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#338B5CF6"))
+            setStroke(dp(3), Color.parseColor("#8B5CF6"))
+        }
+        ring.visibility = View.VISIBLE
+        processingAnimator?.cancel()
+        processingAnimator = ValueAnimator.ofFloat(0.95f, 1.22f).apply {
+            duration = 480L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { anim ->
+                val s = anim.animatedValue as Float
+                ring.scaleX = s
+                ring.scaleY = s
+                ring.alpha = 0.9f
+            }
+            start()
+        }
+    }
+
+    private fun stopProcessingAnimation() {
+        processingAnimator?.cancel()
+        processingAnimator = null
+        recordingRingView?.apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#3300E5C4"))
+                setStroke(dp(3), Color.parseColor("#00E5C4"))
+            }
+            visibility = View.GONE
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+        }
+    }
+
     private fun buildCombinedLiveText(committed: List<WordTimestamp>, partial: String): String {
         val committedText = AsrJsonCodec.wordsToText(committed)
         return when {
@@ -813,6 +920,10 @@ class FloatingVoiceService : Service() {
         }.trim()
     }
 
+    /**
+     * Live recording bubble with waveform, real-time Persian text, and a clear "قطع و کپی" / "قطع و درج" button
+     * plus a subtle "لغو" button so users have full manual control without waiting for silence.
+     */
     private fun showLiveBubble(initialStatus: String) {
         removeLiveBubble()
         val bp = bubbleParams ?: return
@@ -821,11 +932,11 @@ class FloatingVoiceService : Service() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#F20F172A"))
-                setStroke(dp(1), Color.parseColor("#6600E5C4"))
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#F50B162C"))
+                setStroke(dp(1), Color.parseColor("#8000E5C4"))
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(12).toFloat()
             val p = dp(12)
             setPadding(p, dp(10), p, dp(10))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -840,10 +951,11 @@ class FloatingVoiceService : Service() {
             setTextColor(Color.parseColor("#00E5C4"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             vazirFont?.let { typeface = it }
+            maxLines = 1
         }
         val wave = FloatingWaveformView(this)
         header.addView(statusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(wave, LinearLayout.LayoutParams(dp(86), dp(22)))
+        header.addView(wave, LinearLayout.LayoutParams(dp(84), dp(22)))
 
         val bodyTv = TextView(this).apply {
             text = "صحبت کنید..."
@@ -851,13 +963,63 @@ class FloatingVoiceService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp)
             maxLines = 4
             vazirFont?.let { typeface = it }
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(8), 0, dp(10))
         }
+
+        // Action row: Prominent "قطع و کپی" / "قطع و درج" + compact "لغو"
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val stopCopyBtn = TextView(this).apply {
+            text = stopButtonLabel()
+            setTextColor(Color.parseColor("#04121F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            vazirFont?.let { typeface = Typeface.create(it, Typeface.BOLD) }
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#00E5C4"), Color.parseColor("#22D3EE"))
+            ).apply {
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener { stopRecordingInternal(finalizeResult = true) }
+        }
+
+        val cancelBtn = TextView(this).apply {
+            text = "لغو"
+            setTextColor(Color.parseColor("#F87171"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            vazirFont?.let { typeface = it }
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#22EF4444"))
+                setStroke(dp(1), Color.parseColor("#55EF4444"))
+            }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { stopRecordingInternal(finalizeResult = false) }
+        }
+
+        actionsRow.addView(
+            stopCopyBtn,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        )
+        actionsRow.addView(
+            cancelBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
 
         box.addView(header)
         box.addView(bodyTv)
+        box.addView(actionsRow)
 
-        val widthPx = (dm.widthPixels * 0.66f).roundToInt().coerceIn(dp(200), dp(300))
+        val widthPx = (dm.widthPixels * 0.68f).roundToInt().coerceIn(dp(220), dp(310))
         val lp = WindowManager.LayoutParams(
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -867,7 +1029,7 @@ class FloatingVoiceService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = computeLiveBubbleX(bp, widthPx, dm.widthPixels)
-            y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(180))
+            y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(220))
         }
 
         liveBubbleView = box
@@ -875,6 +1037,7 @@ class FloatingVoiceService : Service() {
         liveStatusView = statusTv
         liveTextView = bodyTv
         liveWaveformView = wave
+        liveStopActionBtn = stopCopyBtn
 
         runCatching { windowManager.addView(box, lp) }
     }
@@ -893,7 +1056,7 @@ class FloatingVoiceService : Service() {
         val bp = bubbleParams ?: return
         val dm = resources.displayMetrics
         lp.x = computeLiveBubbleX(bp, lp.width, dm.widthPixels)
-        lp.y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(180))
+        lp.y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(220))
         runCatching { windowManager.updateViewLayout(box, lp) }
     }
 
@@ -909,6 +1072,7 @@ class FloatingVoiceService : Service() {
         liveStatusView = null
         liveTextView = null
         liveWaveformView = null
+        liveStopActionBtn = null
     }
 
     private fun startPulseAnimation() {
@@ -940,6 +1104,9 @@ class FloatingVoiceService : Service() {
         }
     }
 
+    /**
+     * Positioned safely above bottom navigation bars (y = 116dp) so it NEVER covers bottom tabs.
+     */
     private fun showToastPill(message: String) {
         mainHandler.post {
             hideToastRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -949,8 +1116,8 @@ class FloatingVoiceService : Service() {
             val pill = TextView(this).apply {
                 text = message
                 setTextColor(Color.parseColor("#04121F"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                vazirFont?.let { typeface = it }
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                vazirFont?.let { typeface = Typeface.create(it, Typeface.BOLD) }
                 gravity = Gravity.CENTER
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -959,7 +1126,7 @@ class FloatingVoiceService : Service() {
                     cornerRadius = dp(24).toFloat()
                 }
                 elevation = dp(10).toFloat()
-                setPadding(dp(20), dp(11), dp(20), dp(11))
+                setPadding(dp(20), dp(10), dp(20), dp(10))
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
 
@@ -971,7 +1138,7 @@ class FloatingVoiceService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = dp(76)
+                y = dp(116)
             }
 
             toastPillView = pill

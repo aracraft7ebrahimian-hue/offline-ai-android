@@ -120,9 +120,24 @@ class SecureTokenStore(
         _hasToken.value = true
     }
 
+    /** Returns ONLY the user-supplied personal token (null if none saved). Never returns built-in key. */
     fun getToken(): String? = readTokenInternal()
 
+    /**
+     * Returns the active credential for Shardy Online requests:
+     * 1) User's own encrypted personal token if configured (strict priority)
+     * 2) Obfuscated built-in fallback credential resolved transiently in memory
+     */
+    fun getEffectiveOnlineToken(): String {
+        val userToken = readTokenInternal()
+        if (!userToken.isNullOrBlank()) return userToken
+        return BuiltInOnlineVault.resolveRuntimeKey()
+    }
+
+    fun isUsingPersonalToken(): Boolean = readTokenInternal() != null
+
     fun getEndpointUrl(): String {
+        if (readTokenInternal() == null) return AppConfig.DEFAULT_SHARDY_ONLINE_BASE_URL
         val enc = storage.getString(KEY_ENDPOINT_ENC) ?: return AppConfig.DEFAULT_SHARDY_ONLINE_BASE_URL
         return cipher.decrypt(enc)?.takeIf { it.startsWith("https://") }
             ?: AppConfig.DEFAULT_SHARDY_ONLINE_BASE_URL

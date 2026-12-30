@@ -51,6 +51,20 @@
                 android:value="Floating offline Persian speech-to-text overlay button" />
         </service>
 
+        <!-- Optional AccessibilityService strictly for direct text insertion at cursor -->
+        <service
+            android:name=".floating.ShardyTextInsertAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/shardy_accessibility_config" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -26,6 +26,8 @@ object NavRoutes {
     const val OCR = "ocr"
     const val TTS = "tts"
     const val SEMANTIC_SEARCH = "semantic_search"
+    const val MINECRAFT_SKIN = "minecraft_skin"
+    const val VOICE_LEXICON = "voice_lexicon"
     const val MODELS = "models"
     const val TOKEN_SETUP = "token_setup"
     const val ABOUT = "about"

@@ -45,6 +45,8 @@ import com.offlineai.app.ui.screens.record.RecordScreen
 import com.offlineai.app.ui.screens.result.ResultScreen
 import com.offlineai.app.ui.screens.search.SemanticSearchScreen
 import com.offlineai.app.ui.screens.settings.SettingsScreen
+import com.offlineai.app.ui.screens.settings.VoiceLexiconScreen
+import com.offlineai.app.ui.screens.skin.MinecraftSkinScreen
 import com.offlineai.app.ui.screens.subtitle.SubtitleScreen
 import com.offlineai.app.ui.screens.texttools.TextToolsScreen
 import com.offlineai.app.ui.screens.token.TokenSetupScreen
@@ -115,7 +117,12 @@ fun OfflineAiRoot(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 12.dp, start = 12.dp, end = 12.dp)
+            )
+        },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
@@ -128,7 +135,14 @@ fun OfflineAiRoot(
                             selected = selected,
                             onClick = { navigateToTab(tab.navigateRoute) },
                             icon = { Icon(imageVector = tab.icon, contentDescription = tab.labelFa) },
-                            label = { Text(text = tab.labelFa, style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    text = tab.labelFa,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -169,11 +183,13 @@ fun OfflineAiRoot(
                 HomeScreen(
                     modelManager = container.modelManager,
                     tokenStore = container.secureTokenStore,
+                    preferencesRepository = container.preferencesRepository,
                     onOpenRecord = { navController.navigate(NavRoutes.RECORD) },
                     onOpenFile = { navController.navigate(NavRoutes.FILE) },
                     onOpenChatOffline = { navController.navigate(NavRoutes.chat(mode = "OFFLINE")) },
                     onOpenChatOnline = { navController.navigate(NavRoutes.chat(mode = "ONLINE")) },
                     onOpenAgent = { navigateToTab(NavRoutes.AGENT) },
+                    onOpenMinecraftSkin = { navController.navigate(NavRoutes.MINECRAFT_SKIN) },
                     onOpenTranslate = { navController.navigate(NavRoutes.TRANSLATE) },
                     onOpenSmartNote = { navController.navigate(NavRoutes.SMART_NOTE) },
                     onOpenSubtitle = { navController.navigate(NavRoutes.SUBTITLE) },
@@ -267,6 +283,7 @@ fun OfflineAiRoot(
                     tokenStore = container.secureTokenStore,
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
+                    onOpenVoiceLexicon = { navController.navigate(NavRoutes.VOICE_LEXICON) },
                     onOpenAbout = { navController.navigate(NavRoutes.ABOUT) },
                     onShowMessage = showMessage
                 )
@@ -405,6 +422,22 @@ fun OfflineAiRoot(
                     onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
                     onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId = sessionId)) }
+                )
+            }
+
+            composable(NavRoutes.MINECRAFT_SKIN) {
+                MinecraftSkinScreen(
+                    skinRepository = container.minecraftSkinRepository,
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.VOICE_LEXICON) {
+                VoiceLexiconScreen(
+                    lexiconRepository = container.floatingLexiconRepository,
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = showMessage
                 )
             }
 

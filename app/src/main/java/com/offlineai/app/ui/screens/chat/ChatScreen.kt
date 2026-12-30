@@ -289,9 +289,9 @@ fun ChatScreen(
             title = if (uiState.chatMode == ChatMode.OFFLINE) "شاردی آفلاین" else "شاردی آنلاین",
             subtitle = when {
                 uiState.chatMode == ChatMode.ONLINE -> {
-                    if (!hasToken) "نیاز به ورود توکن شخصی شاردی"
-                    else if (!isOnline) "اینترنت قطع است — می‌توانید روی آفلاین بروید"
-                    else "متصل با توکن شخصی شما • پاسخ جریانی"
+                    if (!isOnline) "اینترنت قطع است — می‌توانید روی آفلاین بروید"
+                    else if (hasToken) "متصل با توکن شخصی شما • پاسخ جریانی"
+                    else "شاردی آنلاین آماده • پاسخ جریانی"
                 }
                 !isOfflineModelReady -> "هسته آفلاین هنوز دانلود نشده است"
                 uiState.engineState == ChatEngineState.LOADING_MODEL -> "در حال آماده‌سازی شاردی آفلاین در رم..."
@@ -366,11 +366,11 @@ fun ChatScreen(
             return@Column
         }
 
-        // Gate 2: Online mode without token or without internet
-        if (uiState.chatMode == ChatMode.ONLINE && (!hasToken || !isOnline)) {
+        // Gate 2: Online mode without internet (built-in hidden access is ready out-of-the-box)
+        if (uiState.chatMode == ChatMode.ONLINE && !isOnline) {
             OnlineChatSetupGuide(
-                hasToken = hasToken,
-                isOnline = isOnline,
+                hasToken = true,
+                isOnline = false,
                 onOpenTokenSetup = onOpenTokenSetup,
                 onSwitchToOffline = { vm.switchMode(ChatMode.OFFLINE) }
             )
@@ -430,7 +430,8 @@ fun ChatScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "حالت آنلاین فعال است: پیام‌های این گفتگو با توکن خودتان ارسال می‌شوند.",
+                    text = if (hasToken) "حالت آنلاین با توکن شخصی شما فعال است."
+                    else "حالت آنلاین فعال است: پیام‌های این گفتگو از طریق اینترنت پردازش می‌شوند.",
                     style = MaterialTheme.typography.labelSmall,
                     color = BrandViolet
                 )

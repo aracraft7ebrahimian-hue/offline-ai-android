@@ -4,25 +4,32 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 
+enum class FloatingDeliveryMode(val id: String, val titleFa: String) {
+    DIRECT_INSERT("direct_insert", "درج مستقیم در کادر متن"),
+    CLIPBOARD("clipboard", "کپی در کلیپ‌بورد");
+
+    companion object {
+        fun fromId(id: String?): FloatingDeliveryMode =
+            entries.find { it.id == id } ?: CLIPBOARD
+    }
+}
+
 data class FloatingBubbleSettings(
     val sizeDp: Int = 60,
-    val opacity: Float = 0.95f,
+    val opacity: Float = 0.96f,
+    val silenceAutoStopEnabled: Boolean = false,
     val silenceTimeoutSec: Int = 3,
     val autoCopyEnabled: Boolean = true,
-    val bubbleFontSizeSp: Float = 15f
+    val deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
+    val bubbleFontSizeSp: Float = 15f,
+    val smartCleanupEnabled: Boolean = true,
+    val toneAdaptEnabled: Boolean = true
 ) {
-    val silenceTimeoutMs: Long get() = silenceTimeoutSec.coerceIn(1, 10) * 1000L
+    val silenceTimeoutMs: Long get() = silenceTimeoutSec.coerceIn(2, 6) * 1000L
 }
 
 /**
- * Pure, deterministic silence auto-stop tracker for floating voice recording.
- *
- * Behavior:
- * - Waits until speech is detected (via audio RMS >= [rmsSpeechThreshold] or non-empty ASR text).
- * - Once speech has occurred, tracks continuous silence; triggers auto-stop when continuous silence
- *   reaches [silenceThresholdMs].
- * - If no speech ever starts within [initialNoSpeechTimeoutMs], stops automatically to avoid
- *   keeping the microphone open and draining battery.
+ * Pure, deterministic silence auto-stop tracker for floating voice recording (optional mode).
  */
 class SilenceAutoStopTracker(
     private val silenceThresholdMs: Long = 3_000L,
@@ -41,19 +48,11 @@ class SilenceAutoStopTracker(
         lastObservedTextLen = 0
     }
 
-    /**
-     * Feed a new audio frame / ASR text snapshot and return true if recording should auto-stop.
-     */
     fun onSample(nowMs: Long, audioRms: Float, currentText: String): Boolean {
-        if (startedAtMs < 0L) {
-            startedAtMs = nowMs
-        }
-
+        if (startedAtMs < 0L) startedAtMs = nowMs
         val cleanLen = currentText.trim().length
         val textGrew = cleanLen > lastObservedTextLen
-        if (textGrew) {
-            lastObservedTextLen = cleanLen
-        }
+        if (textGrew) lastObservedTextLen = cleanLen
 
         val isVoiceActive = audioRms >= rmsSpeechThreshold || textGrew
         if (isVoiceActive) {
@@ -63,15 +62,62 @@ class SilenceAutoStopTracker(
         }
 
         if (hasDetectedSpeech) {
-            val silentForMs = nowMs - lastSpeechAtMs
-            return silentForMs >= silenceThresholdMs.coerceAtLeast(1_000L)
+            return (nowMs - lastSpeechAtMs) >= silenceThresholdMs.coerceAtLeast(1_000L)
         }
-
-        // No speech detected since start -> stop safely after initial timeout
         return (nowMs - startedAtMs) >= initialNoSpeechTimeoutMs
     }
 
     fun hasSpeech(): Boolean = hasDetectedSpeech
+}
+
+/**
+ * Pure, unit-testable cursor-aware text merger used by [ShardyTextInsertAccessibilityService].
+ */
+data class MergedTextCursor(
+    val mergedText: String,
+    val newCursorPosition: Int
+)
+
+object DirectTextInsertionHelper {
+    fun mergeTextAtCursor(
+        existingText: String,
+        selectionStart: Int,
+        selectionEnd: Int,
+        textToInsert: String
+    ): MergedTextCursor {
+        val cleanInsert = textToInsert.trim()
+        if (cleanInsert.isEmpty()) {
+            val safeEnd = selectionEnd.coerceIn(0, existingText.length)
+            return MergedTextCursor(existingText, safeEnd)
+        }
+        if (existingText.isEmpty()) {
+            return MergedTextCursor(cleanInsert, cleanInsert.length)
+        }
+
+        val len = existingText.length
+        val start = if (selectionStart in 0..len) selectionStart else len
+        val end = if (selectionEnd in start..len) selectionEnd else start
+
+        val before = existingText.substring(0, start)
+        val after = existingText.substring(end)
+
+        val needLeadingSpace = before.isNotEmpty() && !before.last().isWhitespace()
+        val needTrailingSpace = after.isNotEmpty() && !after.first().isWhitespace()
+
+        val sb = StringBuilder(before.length + cleanInsert.length + after.length + 2)
+        sb.append(before)
+        if (needLeadingSpace) sb.append(' ')
+        sb.append(cleanInsert)
+        val cursorPos = sb.length
+        if (needTrailingSpace) sb.append(' ')
+        sb.append(after)
+
+        return MergedTextCursor(sb.toString(), cursorPos)
+    }
+}
+
+interface DirectTextInserter {
+    fun insertAtCursor(text: String): Boolean
 }
 
 interface ClipboardWriter {
@@ -89,12 +135,14 @@ class AndroidClipboardWriter(private val context: Context) : ClipboardWriter {
 }
 
 data class FloatingCopyOutcome(
+    val insertedDirectly: Boolean,
     val copied: Boolean,
     val sanitizedText: String,
     val userMessageFa: String
 )
 
 object FloatingClipboardHelper {
+    const val DIRECT_INSERT_SUCCESS_FA = "متن مستقیم درج شد"
     const val COPY_SUCCESS_MESSAGE_FA = "کپی شد، بچسبان و بفرست"
     const val SAVED_WITHOUT_COPY_MESSAGE_FA = "متن در تاریخچه ذخیره شد"
     const val EMPTY_SPEECH_MESSAGE_FA = "صدایی تشخیص داده نشد"
@@ -103,18 +151,43 @@ object FloatingClipboardHelper {
         rawText: String,
         autoCopyEnabled: Boolean,
         writer: ClipboardWriter,
-        label: String = "Shardy"
+        label: String = "Shardy",
+        deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
+        directInserter: DirectTextInserter? = null
     ): FloatingCopyOutcome {
         val clean = rawText.replace(Regex("\\s+"), " ").trim()
         if (clean.isEmpty()) {
             return FloatingCopyOutcome(
+                insertedDirectly = false,
                 copied = false,
                 sanitizedText = "",
                 userMessageFa = EMPTY_SPEECH_MESSAGE_FA
             )
         }
+
+        // Attempt direct insertion into focused text field if selected and available
+        if (deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && directInserter != null) {
+            if (directInserter.insertAtCursor(clean)) {
+                return FloatingCopyOutcome(
+                    insertedDirectly = true,
+                    copied = false,
+                    sanitizedText = clean,
+                    userMessageFa = DIRECT_INSERT_SUCCESS_FA
+                )
+            }
+            // Fallback seamlessly to clipboard copy when no editable input is focused
+            val copiedOk = writer.copyText(label, clean)
+            return FloatingCopyOutcome(
+                insertedDirectly = false,
+                copied = copiedOk,
+                sanitizedText = clean,
+                userMessageFa = if (copiedOk) COPY_SUCCESS_MESSAGE_FA else "خطا در کپی به کلیپ‌بورد"
+            )
+        }
+
         if (!autoCopyEnabled) {
             return FloatingCopyOutcome(
+                insertedDirectly = false,
                 copied = false,
                 sanitizedText = clean,
                 userMessageFa = SAVED_WITHOUT_COPY_MESSAGE_FA
@@ -122,6 +195,7 @@ object FloatingClipboardHelper {
         }
         val ok = writer.copyText(label, clean)
         return FloatingCopyOutcome(
+            insertedDirectly = false,
             copied = ok,
             sanitizedText = clean,
             userMessageFa = if (ok) COPY_SUCCESS_MESSAGE_FA else "خطا در کپی به کلیپ‌بورد"

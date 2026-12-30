@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,15 +18,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -40,29 +41,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.offlineai.app.R
+import com.offlineai.app.floating.FloatingDeliveryMode
 import com.offlineai.app.floating.FloatingVoiceService
+import com.offlineai.app.floating.ShardyTextInsertAccessibilityService
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandTurquoise
+import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
 
 /**
- * Reusable card to turn Shardy's Floating Voice-to-Text icon ON/OFF from both HomeScreen
- * and SettingsScreen, with plain Persian overlay & microphone permission guidance.
+ * Clean, zero-clipping card to toggle Shardy's Floating Voice-to-Text icon ON/OFF from both
+ * HomeScreen and SettingsScreen with plain Persian Overlay & Microphone permission dialogs.
  */
 @Composable
 fun FloatingVoiceToggleCard(
     modelManager: ModelManager,
+    deliveryMode: FloatingDeliveryMode = FloatingDeliveryMode.CLIPBOARD,
     onOpenModels: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     val isRunning by FloatingVoiceService.isRunningFlow.collectAsState()
     val isHidden by FloatingVoiceService.isIconHiddenFlow.collectAsState()
+    val isA11yConnected by ShardyTextInsertAccessibilityService.isConnectedFlow.collectAsState()
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showMicPermissionDialog by remember { mutableStateOf(false) }
@@ -90,7 +100,6 @@ fun FloatingVoiceToggleCard(
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        // Even if notifications are denied, overlay still works; proceed with mic/overlay check
         val hasMic = ContextCompat.checkSelfPermission(
             context, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
@@ -103,7 +112,7 @@ fun FloatingVoiceToggleCard(
                 onNeedOverlay = { showOverlayPermissionDialog = true },
                 onNeedMic = { showMicPermissionDialog = true },
                 onNeedModel = {
-                    onShowMessage("برای آیکون شناور ابتدا مدل تبدیل صدا به متن را دانلود کنید.")
+                    onShowMessage("برای آیکون شناور ابتدا مدل تبدیل صدا به متن را از صفحه مدل‌ها دانلود کنید.")
                     onOpenModels()
                 },
                 onStarted = { onShowMessage("آیکون شناور شاردی فعال شد.") }
@@ -111,52 +120,62 @@ fun FloatingVoiceToggleCard(
         }
     }
 
-    ModernCard(modifier = modifier, contentPadding = PaddingValues(16.dp)) {
+    ModernCard(
+        modifier = modifier,
+        highlightBorder = isRunning,
+        contentPadding = PaddingValues(16.dp)
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Top Row: Pure circular Shardy logo + single-line title + status pill + Switch (NO empty bars!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(BrandCyan.copy(alpha = 0.14f))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(BrandCyan.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
+                    Image(
+                        painter = painterResource(R.drawable.shardy_logo_circle),
+                        contentDescription = "آیکون شناور شاردی",
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "آیکون شناور صدا به متن",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PictureInPictureAlt,
-                            contentDescription = null,
-                            tint = BrandCyan,
-                            modifier = Modifier.size(23.dp)
+                        StatusPill(
+                            text = when {
+                                isRunning && isHidden -> "موقت پنهان"
+                                isRunning -> "فعال"
+                                else -> "خاموش"
+                            },
+                            containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
+                            contentColor = if (isRunning) StatusSuccess else StatusWarning
                         )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("آیکون شناور صدا به متن", style = MaterialTheme.typography.titleMedium)
-                            StatusPill(
-                                text = when {
-                                    isRunning && isHidden -> "موقت پنهان"
-                                    isRunning -> "فعال"
-                                    else -> "خاموش"
-                                },
-                                containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.14f),
-                                contentColor = if (isRunning) StatusSuccess else StatusWarning
-                            )
+                        val modeLabel = if (deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected) {
+                            "درج مستقیم"
+                        } else {
+                            "کپی خودکار"
                         }
-                        Text(
-                            "روی همه برنامه‌ها ضربه بزنید، صحبت کنید و متن خودکار کپی شود • آفلاین و بدون مصرف باتری در حالت عادی",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        StatusPill(
+                            text = modeLabel,
+                            containerColor = extended.surfaceElevated,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -181,7 +200,7 @@ fun FloatingVoiceToggleCard(
                                     onNeedOverlay = { showOverlayPermissionDialog = true },
                                     onNeedMic = { showMicPermissionDialog = true },
                                     onNeedModel = {
-                                        onShowMessage("برای آیکون شناور ابتدا مدل تبدیل صدا به متن را دانلود کنید.")
+                                        onShowMessage("برای آیکون شناور ابتدا مدل تبدیل صدا به متن را از صفحه مدل‌ها دانلود کنید.")
                                         onOpenModels()
                                     },
                                     onStarted = { onShowMessage("آیکون شناور شاردی فعال شد.") }
@@ -196,13 +215,22 @@ fun FloatingVoiceToggleCard(
                 )
             }
 
+            // Full readable description (never truncated or hidden under Switch!)
+            Text(
+                text = "روی هر برنامه ضربه بزنید، صحبت کنید و با دکمه «قطع و کپی» یا درج مستقیم، متن فارسی را بفرستید. در حالت عادی بدون مصرف باتری.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (isRunning && isHidden) {
-                OutlinedButton(
-                    onClick = { FloatingVoiceService.showIcon(context) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("نمایش دوباره آیکون شناور")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(
+                        onClick = { FloatingVoiceService.showIcon(context) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text("نمایش دوباره آیکون", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -214,7 +242,7 @@ fun FloatingVoiceToggleCard(
             title = { Text("اجازه نمایش روی برنامه‌های دیگر") },
             text = {
                 Text(
-                    "برای اینکه آیکون شناور شاردی روی پیام‌رسان‌ها و سایر برنامه‌ها دیده شود، باید اجازه «نمایش روی برنامه‌های دیگر» را در تنظیمات گوشی فعال کنید. پس از فعال کردن، به شاردی برگردید و کلید را روشن کنید."
+                    "برای نمایش آیکون شناور شاردی روی پیام‌رسان‌ها و سایر برنامه‌ها، اجازه «نمایش روی برنامه‌های دیگر» را در تنظیمات گوشی فعال کنید و سپس به شاردی برگردید."
                 )
             },
             confirmButton = {

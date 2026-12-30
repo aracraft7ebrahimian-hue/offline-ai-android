@@ -9,7 +9,7 @@ object AppConfig {
     const val APP_BRAND_EN = "Shardy"
     const val APP_NAME_FA = "شاردی"
     const val APP_TAGLINE_FA = "هوش مصنوعی آفلاین و آنلاین روی گوشی شما"
-    const val APP_VERSION_LABEL = "نسخه ۳٫۰"
+    const val APP_VERSION_LABEL = "نسخه ۳٫۱"
 
     // Speech-to-Text & VAD artifacts (Hugging Face)
     const val ASR_FA_URL =
@@ -42,8 +42,8 @@ object AppConfig {
     const val EMBEDDING_MODEL_BYTES = 131_624_960L
 
     // Default Shardy Online API endpoint (OpenAI-compatible streaming endpoint; user-configurable)
-    const val DEFAULT_SHARDY_ONLINE_BASE_URL = "https://api.shardy.ai/v1"
-    const val DEFAULT_SHARDY_ONLINE_MODEL_ID = "shardy-online"
+    const val DEFAULT_SHARDY_ONLINE_BASE_URL = "https://openrouter.ai/api/v1"
+    const val DEFAULT_SHARDY_ONLINE_MODEL_ID = "openrouter/auto"
 
     const val DEFAULT_PERSIAN_SYSTEM_PROMPT =
         "تو «شاردی»، دستیار هوشمند فارسی‌زبان هستی. همیشه به فارسی روان، دقیق و طبیعی پاسخ بده. پاسخ‌هایت کوتاه، مفید و بدون تکرار و مقدمه‌چینی اضافی باشد. هرگز ادعا نکن کاری بیرون از گوشی (مثل ارسال پیام، رزرو یا تماس) انجام داده‌ای."

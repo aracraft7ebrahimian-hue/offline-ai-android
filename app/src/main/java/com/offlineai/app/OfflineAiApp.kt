@@ -5,8 +5,10 @@ import com.offlineai.app.core.network.ConnectivityObserver
 import com.offlineai.app.core.security.SecureTokenStore
 import com.offlineai.app.core.storage.PreferencesRepository
 import com.offlineai.app.core.storage.chat.ChatRepository
+import com.offlineai.app.core.storage.floating.FloatingLexiconRepository
 import com.offlineai.app.core.storage.history.AppDatabase
 import com.offlineai.app.core.storage.history.HistoryRepository
+import com.offlineai.app.core.storage.skin.MinecraftSkinRepository
 import com.offlineai.app.engine.asr.AudioRecorder
 import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.chat.AndroidTtsSpeaker
@@ -36,6 +38,8 @@ class AppContainer(application: Application) {
     val historyRepository = HistoryRepository(database.transcriptionDao())
     val chatRepository = ChatRepository(database.chatDao())
     val embeddingCacheDao = database.embeddingCacheDao()
+    val minecraftSkinRepository = MinecraftSkinRepository(database.minecraftSkinDao())
+    val floatingLexiconRepository = FloatingLexiconRepository(database.floatingLexiconDao())
 
     val audioRecorder = AudioRecorder()
     val ttsSpeaker = AndroidTtsSpeaker(application)

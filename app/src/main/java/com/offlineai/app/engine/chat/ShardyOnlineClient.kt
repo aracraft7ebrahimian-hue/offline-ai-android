@@ -169,8 +169,7 @@ class ShardyOnlineClient(
         continuationPrefix: String? = null,
         onTokenChunk: (String) -> Unit
     ): GenerationOutcome = withContext(Dispatchers.IO) {
-        val token = tokenStore.getToken()
-            ?: throw IllegalStateException("توکن شاردی وارد نشده است. لطفاً ابتدا از بخش «توکن شاردی» توکن خود را وارد کنید یا از «شاردی آفلاین» استفاده کنید.")
+        val token = tokenStore.getEffectiveOnlineToken()
 
         if (!connectivityObserver.isOnline()) {
             throw IllegalStateException("اتصال اینترنت برقرار نیست. برای چت آنلاین به اینترنت نیاز دارید؛ در هر زمان می‌توانید روی «شاردی آفلاین» جابه‌جا شوید.")
@@ -226,7 +225,9 @@ class ShardyOnlineClient(
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream, application/json")
-                setRequestProperty("User-Agent", "Shardy-Android/3.0")
+                setRequestProperty("HTTP-Referer", "https://shardy.app")
+                setRequestProperty("X-Title", "Shardy")
+                setRequestProperty("User-Agent", "Shardy-Android/3.1")
             }
             activeConnection.set(conn)
 

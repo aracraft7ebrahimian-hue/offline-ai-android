@@ -234,17 +234,18 @@ private fun ModelModuleCard(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text(module.nameFa, style = MaterialTheme.typography.titleMedium)
-                        Text(module.capability.titleFa, style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
+                        Text(module.nameFa, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        Text(module.capability.titleFa, style = MaterialTheme.typography.labelSmall, color = extended.textMuted, maxLines = 1)
                     }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
 
                 when (status) {
                     is ModelStatus.ComingSoon -> ComingSoonPill()
-                    is ModelStatus.Ready -> StatusPill("آماده استفاده", StatusSuccess.copy(alpha = 0.16f), StatusSuccess)
+                    is ModelStatus.Ready -> StatusPill("آماده", StatusSuccess.copy(alpha = 0.16f), StatusSuccess)
                     is ModelStatus.Downloading -> StatusPill("در حال دانلود", BrandCyan.copy(alpha = 0.18f), BrandCyan)
-                    is ModelStatus.Extracting -> StatusPill("در حال استخراج", BrandViolet.copy(alpha = 0.18f), BrandViolet)
-                    is ModelStatus.Paused -> StatusPill("متوقف‌شده", StatusWarning.copy(alpha = 0.18f), StatusWarning)
+                    is ModelStatus.Extracting -> StatusPill("استخراج", BrandViolet.copy(alpha = 0.18f), BrandViolet)
+                    is ModelStatus.Paused -> StatusPill("متوقف", StatusWarning.copy(alpha = 0.18f), StatusWarning)
                     is ModelStatus.Error -> StatusPill("نیاز به بررسی", StatusError.copy(alpha = 0.16f), StatusError)
                     ModelStatus.NotDownloaded -> StatusPill("دانلود نشده", extended.surfaceElevated, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
