@@ -50,18 +50,26 @@ object SileroVadModelModule : AiModelModule {
 }
 
 /**
- * Future Module 2: Offline Persian/Multilingual Chat LLM (stub ready for future integration).
+ * Active Module 2: Qwen3.5-2B Q4_K_M GGUF Offline Persian Chat LLM (Apache 2.0, ~1.28 GB).
  */
 object OfflineChatModelModule : AiModelModule {
-    override val id: String = "offline_chat_llm"
-    override val nameFa: String = "چت آفلاین هوشمند"
-    override val subtitleFa: String = "گفتگو و خلاصه‌سازی متن بدون اینترنت"
+    override val id: String = "qwen35_2b_chat"
+    override val nameFa: String = "مدل چت آفلاین (Qwen3.5-2B)"
+    override val subtitleFa: String = "گفتگوی فارسی آفلاین با کوانتایز Q4_K_M (لایسنس Apache 2.0)"
     override val descriptionFa: String =
-        "در نسخه‌های آینده می‌توانید مدل زبانی کوچک را دانلود کرده و کاملاً آفلاین روی گوشی گفتگو کنید."
+        "مدل زبانی Qwen3.5-2B با کوانتایز Q4_K_M و موتور بومی llama.cpp برای اجرای روان روی گوشی‌های ۴ تا ۶ گیگابایت رم، کاملاً آفلاین و بدون اینترنت."
     override val capability: ModelCapability = ModelCapability.OFFLINE_CHAT
-    override val artifacts: List<ModelArtifact> = emptyList()
-    override val isComingSoon: Boolean = true
-    override val downloadSizeBytes: Long = 0L
+    override val artifacts: List<ModelArtifact> = listOf(
+        ModelArtifact(
+            id = "qwen35_2b_q4_k_m",
+            downloadUrl = AppConfig.QWEN35_2B_URL,
+            finalFileName = "Qwen3.5-2B-Q4_K_M.gguf",
+            expectedCompressedBytes = AppConfig.QWEN35_2B_BYTES,
+            expectedUncompressedBytes = AppConfig.QWEN35_2B_BYTES,
+            isGzipped = false
+        )
+    )
+    override val isComingSoon: Boolean = false
 }
 
 /**

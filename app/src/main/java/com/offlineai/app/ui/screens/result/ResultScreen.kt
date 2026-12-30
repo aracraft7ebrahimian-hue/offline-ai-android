@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
@@ -74,6 +75,7 @@ fun ResultScreen(
     historyRepository: HistoryRepository,
     outputFontSizeSp: Float,
     onBack: () -> Unit,
+    onSendToChat: (String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -294,6 +296,25 @@ fun ResultScreen(
                     containerColor = if (hasUnsavedChanges) BrandViolet.copy(alpha = 0.16f) else StatusSuccess.copy(alpha = 0.16f),
                     contentColor = if (hasUnsavedChanges) BrandViolet else StatusSuccess
                 )
+            }
+
+            // Send transcribed text directly into Offline Chat
+            OutlinedButton(
+                onClick = { onSendToChat(bodyText) },
+                enabled = bodyText.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Forum,
+                    contentDescription = null,
+                    tint = BrandViolet,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("ارسال به چت آفلاین", color = MaterialTheme.colorScheme.onSurface)
             }
 
             // Bottom Actions: Copy, Share, Save

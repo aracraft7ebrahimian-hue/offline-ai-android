@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Mic
@@ -41,6 +42,7 @@ import com.offlineai.app.core.config.AppConfig
 import com.offlineai.app.core.network.ConnectivityObserver
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
+import com.offlineai.app.model.modules.OfflineChatModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
 import com.offlineai.app.ui.components.AsrModelsSetupCard
@@ -49,11 +51,13 @@ import com.offlineai.app.ui.components.GradientActionButton
 import com.offlineai.app.ui.components.ModelsReadyChip
 import com.offlineai.app.ui.components.ModernCard
 import com.offlineai.app.ui.components.PrivacyBanner
+import com.offlineai.app.ui.components.StatusPill
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandGradientDiagonal
 import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
+import com.offlineai.app.ui.theme.StatusSuccess
 
 @Composable
 fun HomeScreen(
@@ -61,12 +65,14 @@ fun HomeScreen(
     connectivityObserver: ConnectivityObserver,
     onOpenRecord: () -> Unit,
     onOpenFile: () -> Unit,
+    onOpenChat: () -> Unit,
     onOpenModels: () -> Unit
 ) {
     val statuses by modelManager.statuses.collectAsState()
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
     val isAsrReady = statuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
         statuses[SileroVadModelModule.id] is ModelStatus.Ready
+    val isChatReady = statuses[OfflineChatModelModule.id] is ModelStatus.Ready
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -92,7 +98,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (isAsrReady) {
+                if (isAsrReady || isChatReady) {
                     ModelsReadyChip()
                 }
             }
@@ -117,7 +123,7 @@ fun HomeScreen(
             }
         }
 
-        // Active Hero Capability Card: Speech to Text
+        // Active Hero Capability Card 1: Speech to Text
         item {
             SpeechToTextHeroCard(
                 isAsrReady = isAsrReady,
@@ -126,17 +132,15 @@ fun HomeScreen(
             )
         }
 
-        // Coming Soon Card 1: Offline Chat
+        // Active Hero Capability Card 2: Offline Chat (Activated in v2.0!)
         item {
-            ComingSoonFeatureCard(
-                title = "چت آفلاین",
-                description = "گفتگوی هوشمند، پاسخ به پرسش‌ها و خلاصه‌سازی متن بدون نیاز به اینترنت و سرور.",
-                icon = Icons.Outlined.Forum,
-                accentColor = BrandViolet
+            OfflineChatHeroCard(
+                isChatReady = isChatReady,
+                onOpenChat = onOpenChat
             )
         }
 
-        // Coming Soon Card 2: Text to Speech
+        // Coming Soon Card: Text to Speech
         item {
             ComingSoonFeatureCard(
                 title = "متن به صدا",
@@ -256,6 +260,86 @@ private fun SpeechToTextHeroCard(
                     color = extended.textMuted
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun OfflineChatHeroCard(
+    isChatReady: Boolean,
+    onOpenChat: () -> Unit
+) {
+    ModernCard(
+        highlightBorder = isChatReady,
+        onClick = onOpenChat,
+        contentPadding = PaddingValues(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    BrandViolet.copy(alpha = 0.24f),
+                                    BrandCyan.copy(alpha = 0.22f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Forum,
+                        contentDescription = null,
+                        tint = BrandViolet,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "چت آفلاین",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        StatusPill(
+                            text = if (isChatReady) "آماده اجرا" else "جدید • Qwen3.5",
+                            containerColor = if (isChatReady) StatusSuccess.copy(alpha = 0.16f) else BrandViolet.copy(alpha = 0.18f),
+                            contentColor = if (isChatReady) StatusSuccess else BrandViolet
+                        )
+                    }
+                    Text(
+                        text = "مدل فارسی Qwen3.5-2B • موتور بومی llama.cpp",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = "گفتگوی هوشمند فارسی، خلاصه‌سازی و ویرایش متن کاملاً روی گوشی شما — با ورودی صوتی آفلاین و سازگار با گوشی‌های ۴ تا ۶ گیگابایت رم.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            GradientActionButton(
+                text = if (isChatReady) "شروع چت آفلاین" else "راه‌اندازی و شروع چت",
+                icon = Icons.Outlined.AutoAwesome,
+                onClick = onOpenChat,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

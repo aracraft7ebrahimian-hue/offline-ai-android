@@ -166,6 +166,12 @@ class ResumableDownloader {
                 throw IOException("فایل دانلودشده سالم نبود و استخراج نشد. لطفاً دوباره دانلود کنید.", e)
             }
         } else {
+            val minValid = if (artifact.expectedUncompressedBytes > 10_000_000L) {
+                (artifact.expectedUncompressedBytes * 98L) / 100L
+            } else 1024L
+            if (!partFile.exists() || partFile.length() < minValid) {
+                throw IOException("دانلود فایل مدل کامل نشده است. می‌توانید ادامه دانلود را از همین نقطه بزنید.")
+            }
             if (!partFile.renameTo(tempFile)) {
                 partFile.copyTo(tempFile, overwrite = true)
             }

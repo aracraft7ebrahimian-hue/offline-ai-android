@@ -100,6 +100,13 @@ class ModelManager(
     fun sileroVadFile(): File? =
         SileroVadModelModule.primaryFile(modelsRootDir)?.takeIf { it.exists() }
 
+    fun isOfflineChatReady(): Boolean =
+        OfflineChatModelModule.isReadyOnDisk(modelsRootDir)
+
+    fun offlineChatModelFile(): File? =
+        OfflineChatModelModule.primaryFile(modelsRootDir)
+            ?.takeIf { OfflineChatModelModule.isReadyOnDisk(modelsRootDir) }
+
     fun downloadAllAsrModels() {
         if (!PersianAsrModelModule.isReadyOnDisk(modelsRootDir)) {
             startDownload(PersianAsrModelModule.id)

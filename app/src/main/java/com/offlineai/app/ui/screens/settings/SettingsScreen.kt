@@ -50,6 +50,7 @@ import com.offlineai.app.core.config.AppConfig
 import com.offlineai.app.core.format.PersianFormat
 import com.offlineai.app.core.storage.PreferencesRepository
 import com.offlineai.app.core.storage.UserPreferences
+import com.offlineai.app.core.storage.chat.ChatRepository
 import com.offlineai.app.core.storage.history.HistoryRepository
 import com.offlineai.app.ui.components.ModernCard
 import com.offlineai.app.ui.components.PersianScreenTopBar
@@ -64,10 +65,13 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     preferencesRepository: PreferencesRepository,
     historyRepository: HistoryRepository,
+    chatRepository: ChatRepository,
     onShowMessage: (String) -> Unit
 ) {
     val prefs by preferencesRepository.preferencesFlow.collectAsState(initial = UserPreferences())
     val historyItems by historyRepository.observeAll().collectAsState(initial = emptyList())
+    val chatSessions by chatRepository.observeSessions().collectAsState(initial = emptyList())
+    val totalHistoryCount = historyItems.size + chatSessions.size
     val scope = rememberCoroutineScope()
     var showClearDialog by remember { mutableStateOf(false) }
 
@@ -200,10 +204,10 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (historyItems.isEmpty()) {
+                                    text = if (totalHistoryCount == 0) {
                                         "تاریخچه‌ای برای پاک کردن وجود ندارد."
                                     } else {
-                                        "${PersianFormat.number(historyItems.size)} متن ذخیره‌شده روی گوشی"
+                                        "${PersianFormat.number(historyItems.size)} متن صوتی و ${PersianFormat.number(chatSessions.size)} گفتگو روی گوشی"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -213,7 +217,7 @@ fun SettingsScreen(
 
                         OutlinedButton(
                             onClick = { showClearDialog = true },
-                            enabled = historyItems.isNotEmpty(),
+                            enabled = totalHistoryCount > 0,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError),
                             modifier = Modifier.fillMaxWidth()
@@ -249,7 +253,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "${AppConfig.APP_DISPLAY_NAME} بدون هیچ سرور، حساب کاربری یا ابزار ردیابی ساخته شده است. تمام صداها و متن‌ها فقط روی حافظه گوشی شما پردازش و نگهداری می‌شوند.",
+                            text = "${AppConfig.APP_DISPLAY_NAME} بدون هیچ سرور، حساب کاربری یا ابزار ردیابی ساخته شده است. تمام صداها و گفتگوها فقط روی حافظه گوشی شما پردازش و نگهداری می‌شوند.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -265,7 +269,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${AppConfig.APP_DISPLAY_NAME} • ${AppConfig.APP_VERSION_LABEL} • TinyASR (Apache 2.0) • Silero VAD (MIT) • فونت وزیرمتن",
+                                text = "${AppConfig.APP_DISPLAY_NAME} • ${AppConfig.APP_VERSION_LABEL} • TinyASR & Qwen3.5-2B (Apache 2.0) • llama.cpp & Silero VAD (MIT) • وزیرمتن",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = LocalExtendedColors.current.textMuted
                             )
@@ -282,14 +286,15 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             title = { Text("پاک کردن تمام تاریخچه؟") },
-            text = { Text("همه متن‌های ذخیره‌شده به‌صورت دائمی از گوشی پاک می‌شوند و قابل بازگشت نیستند.") },
+            text = { Text("همه متن‌های صوتی و گفتگوهای چت به‌صورت دائمی از گوشی پاک می‌شوند و قابل بازگشت نیستند.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showClearDialog = false
                         scope.launch {
                             historyRepository.deleteAll()
-                            onShowMessage("تاریخچه به‌طور کامل پاک شد.")
+                            chatRepository.deleteAllSessions()
+                            onShowMessage("تمام تاریخچه صدا و گفتگوها پاک شد.")
                         }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = StatusError)

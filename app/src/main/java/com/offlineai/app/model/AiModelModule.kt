@@ -78,13 +78,18 @@ interface AiModelModule {
     fun primaryFile(modelsRootDir: File): File? =
         artifacts.firstOrNull()?.let { File(File(modelsRootDir, id), it.finalFileName) }
 
-    /** Returns true when every artifact exists on disk and is non-empty. */
+    /** Returns true when every artifact exists on disk and passes size sanity check. */
     fun isReadyOnDisk(modelsRootDir: File): Boolean {
         if (isComingSoon || artifacts.isEmpty()) return false
         val dir = File(modelsRootDir, id)
         return artifacts.all { artifact ->
             val file = File(dir, artifact.finalFileName)
-            file.exists() && file.length() > 1024L
+            val minValidBytes = if (artifact.expectedUncompressedBytes > 10_000_000L) {
+                (artifact.expectedUncompressedBytes * 95L) / 100L
+            } else {
+                1024L
+            }
+            file.exists() && file.length() >= minValidBytes
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,6 +30,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.offlineai.app.AppContainer
+import com.offlineai.app.ui.screens.chat.ChatScreen
 import com.offlineai.app.ui.screens.file.FileScreen
 import com.offlineai.app.ui.screens.history.HistoryScreen
 import com.offlineai.app.ui.screens.home.HomeScreen
@@ -143,6 +145,7 @@ fun OfflineAiRoot(
                     connectivityObserver = container.connectivityObserver,
                     onOpenRecord = { navController.navigate(NavRoutes.RECORD) },
                     onOpenFile = { navController.navigate(NavRoutes.FILE) },
+                    onOpenChat = { navController.navigate(NavRoutes.chat()) },
                     onOpenModels = { navigateToTab(NavRoutes.MODELS) }
                 )
             }
@@ -179,6 +182,35 @@ fun OfflineAiRoot(
             }
 
             composable(
+                route = NavRoutes.CHAT,
+                arguments = listOf(
+                    navArgument("sessionId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }
+                )
+            ) { entry ->
+                val sessionId = entry.arguments?.getLong("sessionId")?.takeIf { it > 0L }
+                val pendingDraft by container.pendingChatDraft.collectAsState()
+                ChatScreen(
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
+                    llamaEngine = container.llamaEngine,
+                    tinyAsrEngine = container.tinyAsrEngine,
+                    audioRecorder = container.audioRecorder,
+                    chatRepository = container.chatRepository,
+                    ttsSpeaker = container.ttsSpeaker,
+                    initialSessionId = sessionId,
+                    initialDraftText = pendingDraft,
+                    onDraftConsumed = { container.pendingChatDraft.value = null },
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navigateToTab(NavRoutes.MODELS) },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(
                 route = NavRoutes.RESULT,
                 arguments = listOf(navArgument("id") { type = NavType.LongType })
             ) { entry ->
@@ -188,6 +220,10 @@ fun OfflineAiRoot(
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
+                    onSendToChat = { text ->
+                        container.pendingChatDraft.value = text
+                        navController.navigate(NavRoutes.chat())
+                    },
                     onShowMessage = showMessage
                 )
             }
@@ -195,7 +231,9 @@ fun OfflineAiRoot(
             composable(NavRoutes.HISTORY) {
                 HistoryScreen(
                     historyRepository = container.historyRepository,
+                    chatRepository = container.chatRepository,
                     onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
+                    onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId)) },
                     onShowMessage = showMessage
                 )
             }
@@ -211,6 +249,7 @@ fun OfflineAiRoot(
                 SettingsScreen(
                     preferencesRepository = container.preferencesRepository,
                     historyRepository = container.historyRepository,
+                    chatRepository = container.chatRepository,
                     onShowMessage = showMessage
                 )
             }

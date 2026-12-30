@@ -2,9 +2,12 @@ package com.offlineai.app
 
 import com.offlineai.app.core.format.JalaliCalendar
 import com.offlineai.app.core.format.PersianFormat
+import com.offlineai.app.core.storage.chat.ChatMessageEntity
 import com.offlineai.app.engine.asr.AsrJsonCodec
 import com.offlineai.app.engine.asr.WordTimestamp
+import com.offlineai.app.engine.chat.QwenPromptFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreUtilitiesTest {
@@ -13,6 +16,7 @@ class CoreUtilitiesTest {
     fun persianDigitsAndSizesFormatCorrectly() {
         assertEquals("۱۲۳۴۵۶۷۸۹۰", PersianFormat.digitsOnly("1234567890"))
         assertEquals("۳۴٫۲ مگابایت", PersianFormat.bytes(35_815_690L))
+        assertEquals("۱٫۱۹ گیگابایت", PersianFormat.bytes(1_280_835_840L))
         assertEquals("۰۱:۰۵", PersianFormat.durationSeconds(65f))
         assertEquals("۷۵٪", PersianFormat.percent(0.75f))
     }
@@ -37,5 +41,16 @@ class CoreUtilitiesTest {
             WordTimestamp("ممنون.", 1.0f, 1.4f, join = false)
         )
         assertEquals("سلام، خوبی؟\nممنون.", AsrJsonCodec.wordsToText(words))
+    }
+
+    @Test
+    fun qwenPromptFormatterUsesDirectThinkingPrefixAndContinuation() {
+        val history = listOf(
+            ChatMessageEntity(id = 1, sessionId = 1, role = "user", content = "سلام، خوبی؟")
+        )
+        val prompt = QwenPromptFormatter.buildPrompt(history, continuationPrefix = "سلام! ")
+        assertTrue(prompt.startsWith("<|im_start|>system\n"))
+        assertTrue(prompt.contains("<|im_start|>user\nسلام، خوبی؟<|im_end|>\n"))
+        assertTrue(prompt.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\nسلام! "))
     }
 }
