@@ -9,7 +9,7 @@ object AppConfig {
     const val APP_BRAND_EN = "Shardy"
     const val APP_NAME_FA = "شاردی"
     const val APP_TAGLINE_FA = "هوش مصنوعی آفلاین و آنلاین روی گوشی شما"
-    const val APP_VERSION_LABEL = "نسخه ۴٫۰"
+    const val APP_VERSION_LABEL = "نسخه ۴٫۱"
 
     // Speech-to-Text & VAD artifacts (Hugging Face)
     const val ASR_FA_URL =

@@ -1,4 +1,4 @@
-# Shardy (شاردی) — نسخه ۳٫۱
+# Shardy (شاردی) — نسخه ۴٫۱
 
 **دستیار هوشمند آفلاین و آنلاین فارسی برای اندروید • اوپن‌سورس (Apache 2.0)**  
 **Offline & Online Persian AI Assistant for Android • Open-Source (Apache 2.0)**
@@ -13,7 +13,19 @@
 
 | صفحه اصلی (تاریک) | تنظیمات (تاریک) | تنظیمات (روشن) | چت شاردی | آیکون شناور و درج مستقیم |
 | :---: | :---: | :---: | :---: | :---: |
-| ![Home](docs/screenshots/01_shardy_home_dark.png) | ![Settings Dark](docs/screenshots/02_shardy_settings_dark.png) | ![Settings Light](docs/screenshots/03_shardy_settings_light.png) | ![Chat](docs/screenshots/04_shardy_chat_online.png) | ![Floating](docs/screenshots/05_shardy_floating_direct_insert.png) |
+| ![Home](docs/screenshots/01_home_bento_navy_dark.png) | ![Settings Dark](docs/screenshots/05_settings_dark_navy.png) | ![Settings Light](docs/screenshots/06_settings_light_cream.png) | ![Chat IME](docs/screenshots/08_chat_keyboard_open_ime.png) | ![Floating](docs/screenshots/11_floating_overlay_direct_insert.png) |
+
+---
+
+
+### تغییرات بازبینی سخت‌گیرانه نسخه ۴٫۱ (Changelog)
+- پیاده‌سازی کامل قوانین [`DESIGN.md`](DESIGN.md) (Material 3 Expressive، Bento Grid، حرکت فنری، لودر Morph، فونت وزیرمتن، RTL، اعداد فارسی، اهداف لمس ≥ 48dp).
+- جایگزینی تمامی `TextButton`های آزاد با دکمه‌های قاب‌دار استاندارد (`ShardyTextButton`).
+- رفع مشکلات کنتراست تم روشن در ۱۵ صفحه و کامپوننت (جایگزینی رنگ‌های ثابت `BrandCyan`/`StatusError`/`StatusWarning`/`StatusSuccess` با رنگ‌های تطبیقی `MaterialTheme.colorScheme.primary` و `LocalExtendedColors`).
+- رفع بریدگی متن دکمه «دانلود از صفحه مدل‌ها» در جستجوی معنایی و یک‌خطی‌سازی دکمه جستجوی معنایی در تاریخچه و زیرتیتر صفحه مدل‌ها.
+- رفع تداخل `imePadding` مضاعف در صفحه چت و افزودن `android:windowSoftInputMode="adjustResize"` در `AndroidManifest.xml`.
+- اصلاح آیکون‌های منسوخ (`AutoMirrored`)، پاک‌سازی لاگ‌های `.kotlin/` از مخزن و افزودن تست ماتریس ۲۰ صفحه × ۴ حالت (۹۶ اسکرین‌شات در کل).
+- **بسته نصب:** [`releases/Shardy-v4.1-arm64.apk`](releases/Shardy-v4.1-arm64.apk) — حجم ۱۸٫۵۳ مگابایت (`19,429,023` بایت) بدون مدل داخلی.
 
 ---
 
@@ -28,7 +40,7 @@
 
 ---
 
-## قابلیت‌های کامل نسخه ۳٫۱
+## قابلیت‌های کامل نسخه ۴٫۱
 
 ### آیکون شناور حرفه‌ای صدا به متن (روی همه برنامه‌ها)
 - **طراحی شفاف و دایره‌ای:** فقط دایره لوگوی شاردی با لبه کاملاً شفاف (بدون مربع تیره)، کشیدن روان و چسبیدن به لبه صفحه، پنهان موقت با کشیدن روی علامت `×` پایین صفحه (قابل بازگشت از اعلان) و منوی نگه داشتن طولانی (باز کردن شاردی، تاریخچه، تنظیمات، بستن آیکون).
@@ -82,7 +94,7 @@
 **Shardy** is an open-source (**Apache 2.0**) Persian-first Android AI assistant built for everyday **4–6 GB RAM** phones (`arm64-v8a`, API 26+). All offline models are downloaded on demand with resumable HTTP Range downloads — **zero models are bundled inside the APK**.
 
 ### Installation
-Download the signed, R8-verified Release APK from [GitHub Releases](https://github.com/aracraft7ebrahimian-hue/offline-ai-android/releases) (`releases/Shardy-v3.1-arm64.apk`, **18.53 MiB** without models).
+Download the signed, R8-verified Release APK from [GitHub Releases](https://github.com/aracraft7ebrahimian-hue/offline-ai-android/releases) (`releases/Shardy-v4.1-arm64.apk`, **18.53 MiB** without models).
 
 ### Build from Source
 **Prerequisites:** JDK 17, Android SDK 35 (and Android NDK r28 + Rust + CMake only if rebuilding `.so` native libraries).

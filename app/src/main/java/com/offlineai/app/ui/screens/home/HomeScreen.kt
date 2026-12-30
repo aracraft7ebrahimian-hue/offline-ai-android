@@ -34,7 +34,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -686,7 +686,7 @@ fun HomeScreen(
                     title = "جستجو معنایی",
                     badge = if (isEmbReady) "پیشرفته" else "آماده",
                     badgeColor = MaterialTheme.colorScheme.tertiary,
-                    icon = Icons.Outlined.ManageSearch,
+                    icon = Icons.AutoMirrored.Outlined.ManageSearch,
                     iconTint = MaterialTheme.colorScheme.tertiary,
                     onClick = onOpenSemanticSearch,
                     modifier = Modifier

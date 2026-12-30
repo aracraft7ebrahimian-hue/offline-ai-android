@@ -462,7 +462,7 @@ fun TranslateScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }

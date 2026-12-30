@@ -41,7 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -138,7 +138,7 @@ fun TokenSetupScreen(
                 ModernCard(highlightBorder = true, contentPadding = PaddingValues(18.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(
-                            text = "توکن شاردی خود را وارد کنید (مانند توکن ربات شاردی در تلگرام):",
+                            text = "اگر توکن شخصی شاردی دارید اینجا وارد کنید؛ بدون توکن هم چت آنلاین آماده است:",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -194,9 +194,10 @@ fun TokenSetupScreen(
                         )
 
                         // Optional expandable endpoint field
-                        TextButton(
+                        ShardyTextButton(
                             onClick = { showAdvancedEndpoint = !showAdvancedEndpoint },
-                            contentPadding = PaddingValues(0.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Icon(
                                 imageVector = if (showAdvancedEndpoint) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
@@ -204,7 +205,7 @@ fun TokenSetupScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("تنظیمات آدرس سرور شاردی (اختیاری)")
+                            Text("آدرس سرور شاردی (اختیاری)", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
 
                         AnimatedVisibility(visible = showAdvancedEndpoint) {
@@ -350,7 +351,7 @@ fun TokenSetupScreen(
             title = { Text("حذف توکن شاردی؟") },
             text = { Text("توکن ذخیره‌شده به‌طور کامل از حافظه امن گوشی پاک می‌شود. شاردی آفلاین همچنان بدون تغییر کار خواهد کرد.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showDeleteDialog = false
                         tokenStore.clearToken()
@@ -364,7 +365,7 @@ fun TokenSetupScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
+                ShardyTextButton(onClick = { showDeleteDialog = false }) {
                     Text("انصراف")
                 }
             }

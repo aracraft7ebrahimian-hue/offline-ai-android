@@ -34,7 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,7 +83,7 @@ fun ModelsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
             title = "مدیریت مدل‌های آفلاین",
-            subtitle = "دانلود قابل ادامه، سرعت، بررسی سلامت و فضای اشغال‌شده",
+            subtitle = "دانلود قابل ادامه و فضای اشغال‌شده",
             onBack = onBack
         )
 
@@ -188,7 +188,7 @@ fun ModelsScreen(
             title = { Text("حذف ${target.nameFa}؟") },
             text = { Text("فایل این بسته از حافظه داخلی گوشی پاک می‌شود. هر زمان بخواهید می‌توانید دوباره دانلود کنید.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         modelManager.deleteModel(target.id)
                         pendingDeleteModule = null
@@ -198,7 +198,7 @@ fun ModelsScreen(
                 ) { Text("حذف") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteModule = null }) { Text("انصراف") }
+                ShardyTextButton(onClick = { pendingDeleteModule = null }) { Text("انصراف") }
             }
         )
     }
@@ -259,7 +259,7 @@ private fun ModelModuleCard(
             ) {
                 Text("حجم دانلود: ${PersianFormat.bytes(module.downloadSizeBytes)}", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
                 if (status is ModelStatus.Ready) {
-                    Text("فضای اشغال‌شده: ${PersianFormat.bytes(status.diskBytes)}", style = MaterialTheme.typography.labelSmall, color = StatusSuccess)
+                    Text("فضای اشغال‌شده: ${PersianFormat.bytes(status.diskBytes)}", style = MaterialTheme.typography.labelSmall, color = LocalExtendedColors.current.statusSuccessText)
                 }
             }
 
@@ -307,7 +307,7 @@ private fun ModelModuleCard(
                                     .fillMaxWidth()
                                     .height(7.dp)
                                     .clip(RoundedCornerShape(8.dp)),
-                                color = BrandCyan,
+                                color = MaterialTheme.colorScheme.primary,
                                 trackColor = extended.surfaceHighlight
                             )
                         }
@@ -317,7 +317,7 @@ private fun ModelModuleCard(
                         ) {
                             Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!indeterminate) {
-                                Text(PersianFormat.percent(pct), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = BrandCyan)
+                                Text(PersianFormat.percent(pct), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -325,7 +325,7 @@ private fun ModelModuleCard(
             }
 
             if (status is ModelStatus.Error) {
-                Text(status.messageFa, style = MaterialTheme.typography.bodySmall, color = StatusError)
+                Text(status.messageFa, style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

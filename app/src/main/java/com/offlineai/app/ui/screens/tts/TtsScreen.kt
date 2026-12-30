@@ -51,6 +51,7 @@ import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.StatusError
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.offlineai.app.ui.theme.LocalExtendedColors
 
 @Composable
 fun TtsScreen(
@@ -125,7 +126,7 @@ fun TtsScreen(
                                 Text(
                                     text = "${PersianFormat.toPersianDigits(String.format(Locale.US, "%.1f", prefs.ttsSpeed))}×",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = BrandCyan
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Slider(
@@ -189,7 +190,7 @@ fun TtsScreen(
                                     ) {
                                         Icon(Icons.Outlined.Stop, contentDescription = null, tint = StatusError)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("پایان", color = StatusError)
+                                        Text("پایان", color = LocalExtendedColors.current.statusErrorText)
                                     }
                                 }
                                 TtsPlaybackState.PAUSED -> {
@@ -208,7 +209,7 @@ fun TtsScreen(
                                     ) {
                                         Icon(Icons.Outlined.Stop, contentDescription = null, tint = StatusError)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("توقف", color = StatusError)
+                                        Text("توقف", color = LocalExtendedColors.current.statusErrorText)
                                     }
                                 }
                             }

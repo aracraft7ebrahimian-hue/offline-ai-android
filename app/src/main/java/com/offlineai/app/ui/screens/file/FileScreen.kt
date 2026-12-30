@@ -210,7 +210,7 @@ fun FileScreen(
                                             Text(
                                                 text = "مدت: ${PersianFormat.durationSeconds(meta.durationSeconds)}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = BrandCyan
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                         if (meta.sizeBytes > 0L) {
@@ -232,7 +232,7 @@ fun FileScreen(
                                             .fillMaxWidth()
                                             .height(8.dp)
                                             .clip(RoundedCornerShape(8.dp)),
-                                        color = BrandCyan,
+                                        color = MaterialTheme.colorScheme.primary,
                                         trackColor = LocalExtendedColors.current.surfaceHighlight
                                     )
                                     Row(
@@ -303,7 +303,7 @@ fun FileScreen(
                             Text(
                                 text = uiState.errorMessage ?: "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = StatusError
+                                color = LocalExtendedColors.current.statusErrorText
                             )
                         }
                     }
@@ -323,7 +323,7 @@ fun FileScreen(
                                 Text(
                                     text = "تبدیل فایل کامل شد",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = StatusSuccess
+                                    color = LocalExtendedColors.current.statusSuccessText
                                 )
                                 StatusPill(
                                     text = "${PersianFormat.number(uiState.segments.size)} بخش",

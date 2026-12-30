@@ -558,7 +558,7 @@ fun AsrModelsSetupCard(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(8.dp)),
-                        color = BrandCyan,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = LocalExtendedColors.current.surfaceHighlight
                     )
                     Row(
@@ -579,7 +579,7 @@ fun AsrModelsSetupCard(
                         Text(
                             text = PersianFormat.percent(progress),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = BrandCyan
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -589,13 +589,13 @@ fun AsrModelsSetupCard(
                 Text(
                     text = errorText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = StatusError
+                    color = LocalExtendedColors.current.statusErrorText
                 )
             } else if (!isOnline && !isDownloading) {
                 Text(
                     text = "اینترنت متصل نیست. فقط برای دانلود مدل به اینترنت نیاز است؛ پس از دانلود همه‌چیز بدون اینترنت کار می‌کند.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = StatusWarning
+                    color = LocalExtendedColors.current.statusWarningText
                 )
             }
 
@@ -649,5 +649,27 @@ fun ModelsReadyChip(modifier: Modifier = Modifier) {
         containerColor = StatusSuccess.copy(alpha = 0.16f),
         contentColor = StatusSuccess,
         modifier = modifier
+    )
+}
+
+/** Framed dialog/inline button (DESIGN.md: no loose text as buttons, touch target >= 48dp). */
+@Composable
+fun ShardyTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: androidx.compose.material3.ButtonColors = ButtonDefaults.outlinedButtonColors(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    OutlinedButton(
+        colors = colors,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.7f else 0.25f)),
+        contentPadding = contentPadding,
+        content = content
     )
 }

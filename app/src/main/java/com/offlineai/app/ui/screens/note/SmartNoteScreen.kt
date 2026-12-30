@@ -84,6 +84,7 @@ import com.offlineai.app.ui.theme.StatusSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.offlineai.app.ui.theme.LocalExtendedColors
 
 @Composable
 fun SmartNoteScreen(
@@ -322,8 +323,8 @@ fun SmartNoteScreen(
                                 isSummarizing -> "در حال ساخت عنوان و خلاصه هوشمند..."
                                 else -> "آماده ضبط یادداشت صوتی"
                             },
-                            containerColor = (if (isRecording) RecordCrimson else BrandCyan).copy(alpha = 0.16f),
-                            contentColor = if (isRecording) RecordCrimson else BrandCyan
+                            containerColor = (if (isRecording) LocalExtendedColors.current.statusErrorText else MaterialTheme.colorScheme.primary).copy(alpha = 0.14f),
+                            contentColor = if (isRecording) LocalExtendedColors.current.statusErrorText else MaterialTheme.colorScheme.primary
                         )
 
                         Box(
@@ -368,7 +369,7 @@ fun SmartNoteScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }
@@ -388,7 +389,7 @@ fun SmartNoteScreen(
                                 }
                             }
                             if (noteSummary.isNotBlank()) {
-                                Text("خلاصه خودکار:", style = MaterialTheme.typography.labelLarge, color = BrandCyan)
+                                Text("خلاصه خودکار:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                 Text(noteSummary, style = MaterialTheme.typography.bodyMedium)
                             }
                             if (transcriptText.isNotBlank()) {

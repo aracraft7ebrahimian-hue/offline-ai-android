@@ -164,7 +164,7 @@ fun TextToolsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ShardyMorphLoadingIndicator(size = 20.dp)
-                                Text(activeStepLabel ?: "", style = MaterialTheme.typography.bodySmall, color = BrandCyan)
+                                Text(activeStepLabel ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -250,7 +250,7 @@ fun TextToolsScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }

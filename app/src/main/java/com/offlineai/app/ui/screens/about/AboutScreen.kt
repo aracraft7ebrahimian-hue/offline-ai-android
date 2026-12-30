@@ -86,8 +86,8 @@ fun AboutScreen(onBack: () -> Unit) {
                     )
                     StatusPill(
                         text = AppConfig.APP_VERSION_LABEL,
-                        containerColor = BrandCyan.copy(alpha = 0.16f),
-                        contentColor = BrandCyan
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        contentColor = MaterialTheme.colorScheme.primary
                     )
                 }
             }

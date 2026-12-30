@@ -50,7 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -288,7 +288,7 @@ fun OcrScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("پیش‌نمایش و برش عکس", style = MaterialTheme.typography.titleSmall)
-                                TextButton(onClick = { showCropControls = !showCropControls }) {
+                                ShardyTextButton(onClick = { showCropControls = !showCropControls }) {
                                     Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(if (showCropControls) "بستن برش" else "تنظیم برش")
@@ -398,7 +398,7 @@ fun OcrScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }
@@ -503,7 +503,7 @@ fun OcrScreen(
             title = { Text("دسترسی دوربین داده نشده است") },
             text = { Text("برای عکاسی مستقیم از متن‌ها، اجازه دوربین را از تنظیمات گوشی فعال کنید یا از گالری عکس انتخاب کنید.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showCameraDeniedDialog = false
                         context.startActivity(
@@ -516,7 +516,7 @@ fun OcrScreen(
                 ) { Text("تنظیمات") }
             },
             dismissButton = {
-                TextButton(onClick = { showCameraDeniedDialog = false }) { Text("بستن") }
+                ShardyTextButton(onClick = { showCameraDeniedDialog = false }) { Text("بستن") }
             }
         )
     }

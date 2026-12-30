@@ -41,7 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -120,9 +120,9 @@ fun HistoryScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 4.dp)
         ) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = BrandViolet, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("جستجوی معنایی در کل تاریخچه (صدا، چت، یادداشت و عکس)")
+            Text("جستجوی معنایی در کل تاریخچه", color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         // Two-Tab Selector
@@ -230,7 +230,7 @@ fun HistoryScreen(
             title = { Text("حذف این مورد؟") },
             text = { Text("«${target.title}» از تاریخچه گوشی حذف خواهد شد.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         pendingDeleteRecord = null
                         scope.launch {
@@ -242,7 +242,7 @@ fun HistoryScreen(
                 ) { Text("حذف") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteRecord = null }) { Text("انصراف") }
+                ShardyTextButton(onClick = { pendingDeleteRecord = null }) { Text("انصراف") }
             }
         )
     }
@@ -253,7 +253,7 @@ fun HistoryScreen(
             title = { Text("حذف این گفتگو؟") },
             text = { Text("گفتگوی «${target.title}» و تمام پیام‌های آن حذف می‌شوند.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         pendingDeleteChat = null
                         scope.launch {
@@ -265,7 +265,7 @@ fun HistoryScreen(
                 ) { Text("حذف") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteChat = null }) { Text("انصراف") }
+                ShardyTextButton(onClick = { pendingDeleteChat = null }) { Text("انصراف") }
             }
         )
     }
@@ -276,7 +276,7 @@ fun HistoryScreen(
             title = { Text(if (selectedTab == 0) "حذف تمام موارد؟" else "حذف تمام گفتگوهای چت؟") },
             text = { Text("این عملیات قابل بازگشت نیست و موارد انتخاب‌شده به‌طور کامل پاک می‌شوند.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showDeleteAllDialog = false
                         scope.launch {
@@ -293,7 +293,7 @@ fun HistoryScreen(
                 ) { Text("حذف همه") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteAllDialog = false }) { Text("انصراف") }
+                ShardyTextButton(onClick = { showDeleteAllDialog = false }) { Text("انصراف") }
             }
         )
     }

@@ -205,7 +205,7 @@ fun SubtitleScreen(
                             )
 
                             if (isProcessing) {
-                                Text(stepLabel, style = MaterialTheme.typography.bodySmall, color = BrandCyan)
+                                Text(stepLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                 LinearProgressIndicator(
                                     progress = { progress },
                                     modifier = Modifier
@@ -218,7 +218,7 @@ fun SubtitleScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text("پیشرفت تبدیل", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
-                                    Text(PersianFormat.percent(progress), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = BrandCyan)
+                                    Text(PersianFormat.percent(progress), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -304,7 +304,7 @@ fun SubtitleScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }

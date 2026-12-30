@@ -25,7 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +58,7 @@ import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.StatusSuccess
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun SemanticSearchScreen(
@@ -105,8 +106,8 @@ fun SemanticSearchScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            TextButton(onClick = onOpenModels, contentPadding = PaddingValues(0.dp)) {
-                                Text("دانلود از صفحه مدل‌ها", color = BrandCyan)
+                            ShardyTextButton(onClick = onOpenModels) {
+                                Text("دانلود از صفحه مدل‌ها", color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

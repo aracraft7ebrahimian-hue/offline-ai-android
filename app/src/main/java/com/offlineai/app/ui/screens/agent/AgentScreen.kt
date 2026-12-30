@@ -40,7 +40,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Subject
+import androidx.compose.material.icons.automirrored.outlined.Subject
 import com.offlineai.app.ui.theme.ShardyMorphLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -517,7 +517,7 @@ fun AgentScreen(
                         )
                         AgentSelectorTile(
                             type = OfflineAgentType.TEXT_AGENT,
-                            icon = Icons.Outlined.Subject,
+                            icon = Icons.AutoMirrored.Outlined.Subject,
                             selected = selectedAgent == OfflineAgentType.TEXT_AGENT,
                             onClick = { selectAgent(OfflineAgentType.TEXT_AGENT) },
                             modifier = Modifier.weight(1f)
@@ -631,7 +631,7 @@ fun AgentScreen(
                                 Text(
                                     text = "این ایجنت تمام صداها، یادداشت‌ها، متن‌های عکس و گفتگوهای ثبت‌شده امروز (${JalaliCalendar.formatDateOnly(System.currentTimeMillis())}) را به‌صورت کاملاً محلی تحلیل می‌کند.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = BrandCyan
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -665,7 +665,7 @@ fun AgentScreen(
             if (errorMessage != null) {
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
-                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     }
                 }
             }
@@ -856,7 +856,7 @@ private fun AgentStepRow(step: AgentStepItem) {
             when (step.status) {
                 AgentStepStatus.RUNNING -> ShardyMorphLoadingIndicator(
                     size = 18.dp,
-                    color = BrandCyan
+                    color = MaterialTheme.colorScheme.primary
                 )
                 AgentStepStatus.DONE -> Icon(
                     Icons.Outlined.CheckCircle,

@@ -210,7 +210,7 @@ fun RecordScreen(
                     Text(
                         text = uiState.errorMessage ?: "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = StatusError
+                        color = LocalExtendedColors.current.statusErrorText
                     )
                 }
             }
@@ -343,7 +343,7 @@ fun RecordScreen(
                             }
                             if (uiState.partialOpenText.isNotEmpty()) {
                                 if (length > 0) append(" ")
-                                withStyle(SpanStyle(color = BrandCyan)) {
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
                                     append(uiState.partialOpenText)
                                 }
                             }

@@ -83,7 +83,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.offlineai.app.ui.components.ShardyTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -292,7 +292,6 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
     ) {
         PersianScreenTopBar(
             title = if (uiState.chatMode == ChatMode.OFFLINE) "شاردی آفلاین" else "شاردی آنلاین",
@@ -463,7 +462,7 @@ fun ChatScreen(
                             Text(
                                 text = uiState.errorMessage ?: "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = StatusError,
+                                color = LocalExtendedColors.current.statusErrorText,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -763,7 +762,7 @@ fun ChatScreen(
                 Text("در حالت «شاردی آنلاین»، پیام‌های همین گفتگو با توکن شخصی شما برای پردازش به سرور ارسال می‌شوند. در حالت «شاردی آفلاین» هیچ داده‌ای از گوشی خارج نمی‌شود. ادامه می‌دهید؟")
             },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showOnlinePrivacyDialog = false
                         val toSend = pendingOnlineSendText
@@ -779,7 +778,7 @@ fun ChatScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showOnlinePrivacyDialog = false
                         pendingOnlineSendText = null
@@ -842,7 +841,7 @@ fun ChatScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         editingMessageText = null
                         ttsSpeaker.stop()
@@ -854,7 +853,7 @@ fun ChatScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingMessageText = null }) {
+                ShardyTextButton(onClick = { editingMessageText = null }) {
                     Text("انصراف")
                 }
             }
@@ -869,7 +868,7 @@ fun ChatScreen(
                 Text("برای تبدیل صدای شما به متن داخل کادر پیام به‌صورت آفلاین، دسترسی میکروفون را از تنظیمات گوشی فعال کنید.")
             },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         showMicPermissionDialog = false
                         val intent = Intent(
@@ -883,7 +882,7 @@ fun ChatScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showMicPermissionDialog = false }) {
+                ShardyTextButton(onClick = { showMicPermissionDialog = false }) {
                     Text("بستن")
                 }
             }
@@ -1116,15 +1115,15 @@ private fun OfflineChatSetupGuide(
                     }
 
                     if (errorMsg != null) {
-                        Text(errorMsg, style = MaterialTheme.typography.bodySmall, color = StatusError)
+                        Text(errorMsg, style = MaterialTheme.typography.bodySmall, color = LocalExtendedColors.current.statusErrorText)
                     } else if (!isOnline && !isDownloading) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = LocalExtendedColors.current.statusWarningText, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "اینترنت متصل نیست. برای دانلود اولیه بسته آفلاین به اینترنت متصل شوید.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = StatusWarning
+                                color = LocalExtendedColors.current.statusWarningText
                             )
                         }
                     }
@@ -1514,7 +1513,7 @@ private fun ChatHistorySheetContent(
                         Icon(Icons.Outlined.DeleteSweep, contentDescription = "حذف همه", tint = StatusError)
                     }
                 }
-                TextButton(onClick = onNewChat) {
+                ShardyTextButton(onClick = onNewChat) {
                     Text("گفتگوی جدید", color = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -1586,7 +1585,7 @@ private fun ChatHistorySheetContent(
             title = { Text("حذف گفتگوهای ${mode.labelFa}؟") },
             text = { Text("همه گفتگوهای این بخش به‌صورت دائمی از گوشی پاک می‌شوند.") },
             confirmButton = {
-                TextButton(
+                ShardyTextButton(
                     onClick = {
                         confirmClearAll = false
                         onDeleteAll()
@@ -1597,7 +1596,7 @@ private fun ChatHistorySheetContent(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearAll = false }) { Text("انصراف") }
+                ShardyTextButton(onClick = { confirmClearAll = false }) { Text("انصراف") }
             }
         )
     }
