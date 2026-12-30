@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist soundwave + AI spark icon with turquoise-to-purple gradient -->
+    <path
+        android:pathData="M34,46 C34,44.34 35.34,43 37,43 C38.66,43 40,44.34 40,46 L40,62 C40,63.66 38.66,65 37,65 C35.34,65 34,63.66 34,62 Z
+                          M44,36 C44,34.34 45.34,33 47,33 C48.66,33 50,34.34 50,36 L50,72 C50,73.66 48.66,75 47,75 C45.34,75 44,73.66 44,72 Z
+                          M54,28 C54,26.34 55.34,25 57,25 C58.66,25 60,26.34 60,28 L60,80 C60,81.66 58.66,83 57,83 C55.34,83 54,81.66 54,80 Z
+                          M64,39 C64,37.34 65.34,36 67,36 C68.66,36 70,37.34 70,39 L70,69 C70,70.66 68.66,72 67,72 C65.34,72 64,70.66 64,69 Z
+                          M74,48 C74,46.34 75.34,45 77,45 C78.66,45 80,46.34 80,48 L80,60 C80,61.66 78.66,63 77,63 C75.34,63 74,61.66 74,60 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="80"
+                android:endY="80"
+                android:startX="32"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#14F1D9" android:offset="0.0" />
+                <item android:color="#38BDF8" android:offset="0.45" />
+                <item android:color="#8B5CF6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

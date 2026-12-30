@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- نام موقت اپلیکیشن — برای تغییر نام کافی است این مقدار را ویرایش کنید -->
+    <string name="app_name">آفلاین‌ای‌آی</string>
+</resources>

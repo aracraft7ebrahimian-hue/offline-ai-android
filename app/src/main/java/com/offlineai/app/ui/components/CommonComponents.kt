@@ -1,0 +1,503 @@
+package com.offlineai.app.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.offlineai.app.core.format.PersianFormat
+import com.offlineai.app.model.ModelStatus
+import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.SileroVadModelModule
+import com.offlineai.app.ui.theme.BrandCyan
+import com.offlineai.app.ui.theme.BrandGradientHorizontal
+import com.offlineai.app.ui.theme.BrandTurquoise
+import com.offlineai.app.ui.theme.BrandViolet
+import com.offlineai.app.ui.theme.LocalExtendedColors
+import com.offlineai.app.ui.theme.StatusError
+import com.offlineai.app.ui.theme.StatusSuccess
+import com.offlineai.app.ui.theme.StatusWarning
+
+@Composable
+fun ModernCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    highlightBorder: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable () -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val border = if (highlightBorder) {
+        BorderStroke(1.2.dp, BrandGradientHorizontal)
+    } else {
+        BorderStroke(1.dp, extended.cardBorder)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = if (extended.isDark) 2.dp else 1.dp,
+        shadowElevation = if (extended.isDark) 8.dp else 3.dp,
+        border = border
+    ) {
+        Box(modifier = Modifier.padding(contentPadding)) {
+            content()
+        }
+    }
+}
+
+@Composable
+fun GradientActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val bgBrush = if (enabled) {
+        BrandGradientHorizontal
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceVariant,
+                MaterialTheme.colorScheme.surfaceVariant
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(shape)
+            .background(bgBrush)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (enabled) Color(0xFF04131D) else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun ComingSoonPill(modifier: Modifier = Modifier) {
+    StatusPill(
+        text = "به‌زودی",
+        containerColor = BrandViolet.copy(alpha = 0.18f),
+        contentColor = BrandViolet,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun PrivacyBanner(modifier: Modifier = Modifier) {
+    val extended = LocalExtendedColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        BrandTurquoise.copy(alpha = if (extended.isDark) 0.12f else 0.14f),
+                        BrandViolet.copy(alpha = if (extended.isDark) 0.12f else 0.10f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                color = BrandCyan.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(BrandTurquoise.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Shield,
+                contentDescription = null,
+                tint = BrandTurquoise,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "۱۰۰٪ آفلاین روی گوشی شما — هیچ صدا، متن یا آماری از دستگاه خارج نمی‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+fun PersianScreenTopBar(
+    title: String,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(LocalExtendedColors.current.surfaceElevated)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "بازگشت",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        actions()
+    }
+}
+
+/**
+ * Smooth reactive waveform visualizer for live voice recording.
+ */
+@Composable
+fun LiveWaveformVisualizer(
+    amplitudes: List<Float>,
+    isActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val barCount = 32
+    val safeSamples = if (amplitudes.isEmpty()) List(barCount) { 0.08f } else {
+        if (amplitudes.size >= barCount) amplitudes.takeLast(barCount)
+        else List(barCount - amplitudes.size) { 0.06f } + amplitudes
+    }
+
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (isActive) 1f else 0.45f,
+        animationSpec = tween(250),
+        label = "waveform_alpha"
+    )
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(72.dp)
+    ) {
+        val gap = 5.dp.toPx()
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(3.dp.toPx())
+        val centerY = size.height / 2f
+        val maxBarHeight = size.height * 0.92f
+        val minBarHeight = 6.dp.toPx()
+
+        val brush = Brush.horizontalGradient(
+            listOf(
+                BrandTurquoise.copy(alpha = animatedAlpha),
+                BrandCyan.copy(alpha = animatedAlpha),
+                BrandViolet.copy(alpha = animatedAlpha)
+            )
+        )
+
+        safeSamples.forEachIndexed { idx, amp ->
+            val clamped = amp.coerceIn(0.04f, 1f)
+            val barH = (minBarHeight + (maxBarHeight - minBarHeight) * clamped)
+            val x = idx * (barWidth + gap)
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(x, centerY - barH / 2f),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+/**
+ * Inline prompt displayed whenever Persian TinyASR + Silero VAD models are not yet ready on disk.
+ * Allows direct download (with live progress & pause/resume) right on first run.
+ */
+@Composable
+fun AsrModelsSetupCard(
+    statuses: Map<String, ModelStatus>,
+    isOnline: Boolean,
+    onDownloadAll: () -> Unit,
+    onPauseAll: () -> Unit,
+    onOpenModels: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val asrStatus = statuses[PersianAsrModelModule.id] ?: ModelStatus.NotDownloaded
+    val vadStatus = statuses[SileroVadModelModule.id] ?: ModelStatus.NotDownloaded
+
+    val isDownloading = asrStatus is ModelStatus.Downloading || vadStatus is ModelStatus.Downloading ||
+        asrStatus is ModelStatus.Extracting || vadStatus is ModelStatus.Extracting
+    val hasError = asrStatus is ModelStatus.Error || vadStatus is ModelStatus.Error
+    val isPaused = !isDownloading && (asrStatus is ModelStatus.Paused || vadStatus is ModelStatus.Paused)
+
+    val totalBytes = PersianAsrModelModule.downloadSizeBytes + SileroVadModelModule.downloadSizeBytes
+    fun downloadedOf(st: ModelStatus, full: Long): Long = when (st) {
+        is ModelStatus.Ready -> full
+        is ModelStatus.Downloading -> st.downloadedBytes
+        is ModelStatus.Paused -> st.downloadedBytes
+        is ModelStatus.Extracting -> full
+        is ModelStatus.Error -> st.downloadedBytes
+        else -> 0L
+    }
+    val downloadedNow = downloadedOf(asrStatus, PersianAsrModelModule.downloadSizeBytes) +
+        downloadedOf(vadStatus, SileroVadModelModule.downloadSizeBytes)
+    val progress = (downloadedNow.toFloat() / totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
+
+    val errorText = (asrStatus as? ModelStatus.Error)?.messageFa
+        ?: (vadStatus as? ModelStatus.Error)?.messageFa
+
+    ModernCard(
+        modifier = modifier,
+        highlightBorder = true
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BrandCyan.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (!isOnline && !isDownloading) Icons.Outlined.WifiOff else Icons.Outlined.CloudDownload,
+                        contentDescription = null,
+                        tint = if (!isOnline && !isDownloading) StatusWarning else BrandCyan
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            isDownloading -> "در حال دریافت مدل‌های گفتار فارسی..."
+                            isPaused -> "دانلود مدل‌های گفتار متوقف شده است"
+                            else -> "نیاز به دانلود اولیه مدل گفتار فارسی"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "مدل TinyASR فارسی + Silero VAD (مجموعاً ${PersianFormat.bytes(totalBytes)}) — فقط یک‌بار دانلود می‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (isDownloading || isPaused || downloadedNow > 0L) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        color = BrandCyan,
+                        trackColor = LocalExtendedColors.current.surfaceHighlight
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val stateLabel = when {
+                            asrStatus is ModelStatus.Extracting || vadStatus is ModelStatus.Extracting ->
+                                "در حال استخراج و آماده‌سازی..."
+                            isPaused -> "متوقف‌شده — ادامه از همین‌جا"
+                            else -> "${PersianFormat.bytes(downloadedNow)} از ${PersianFormat.bytes(totalBytes)}"
+                        }
+                        Text(
+                            text = stateLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = PersianFormat.percent(progress),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = BrandCyan
+                        )
+                    }
+                }
+            }
+
+            if (hasError && errorText != null) {
+                Text(
+                    text = errorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusError
+                )
+            } else if (!isOnline && !isDownloading) {
+                Text(
+                    text = "اینترنت متصل نیست. فقط برای دانلود مدل به اینترنت نیاز است؛ پس از دانلود همه‌چیز بدون اینترنت کار می‌کند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusWarning
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isDownloading) {
+                    OutlinedButton(
+                        onClick = onPauseAll,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Pause,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("توقف موقت")
+                    }
+                } else {
+                    GradientActionButton(
+                        text = if (downloadedNow > 0L) "ادامه دانلود" else "دانلود مدل‌ها",
+                        icon = Icons.Outlined.CloudDownload,
+                        onClick = onDownloadAll,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Button(
+                    onClick = onOpenModels,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LocalExtendedColors.current.surfaceElevated,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Text("مدیریت مدل‌ها")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ModelsReadyChip(modifier: Modifier = Modifier) {
+    StatusPill(
+        text = "مدل فارسی آماده (آفلاین)",
+        containerColor = StatusSuccess.copy(alpha = 0.16f),
+        contentColor = StatusSuccess,
+        modifier = modifier
+    )
+}

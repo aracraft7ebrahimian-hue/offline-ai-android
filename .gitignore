@@ -1,0 +1,19 @@
+# Gradle & Android
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+
+# Built APK outputs (uploaded via GitHub Releases)
+releases/
+
+# Rust build artifacts (keep final .so or rebuild via scripts/build-native.sh)
+native/tinyasr/target/
+
+# OS files
+.DS_Store
+Thumbs.db
