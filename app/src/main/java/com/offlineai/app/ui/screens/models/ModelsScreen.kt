@@ -25,7 +25,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -68,7 +68,9 @@ import com.offlineai.app.ui.theme.StatusWarning
 @Composable
 fun ModelsScreen(
     modelManager: ModelManager,
-    connectivityObserver: ConnectivityObserver
+    connectivityObserver: ConnectivityObserver,
+    onBack: () -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     val statuses by modelManager.statuses.collectAsState()
     val totalOccupiedBytes by modelManager.totalOccupiedBytes.collectAsState()
@@ -80,8 +82,9 @@ fun ModelsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PersianScreenTopBar(
-            title = "مدیریت مدل‌ها",
-            subtitle = "دانلود، ادامه و حذف مدل‌های آفلاین هوش مصنوعی"
+            title = "مدیریت مدل‌های آفلاین",
+            subtitle = "دانلود قابل ادامه، سرعت، بررسی سلامت و فضای اشغال‌شده",
+            onBack = onBack
         )
 
         LazyColumn(
@@ -89,7 +92,6 @@ fun ModelsScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Storage Summary Card
             item {
                 ModernCard(highlightBorder = true) {
                     Row(
@@ -110,27 +112,14 @@ fun ModelsScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Storage,
-                                contentDescription = null,
-                                tint = BrandTurquoise,
-                                modifier = Modifier.size(26.dp)
-                            )
+                            Icon(Icons.Outlined.Storage, contentDescription = null, tint = BrandTurquoise, modifier = Modifier.size(26.dp))
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("مجموع فضای اشغال‌شده مدل‌ها", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(PersianFormat.bytes(totalOccupiedBytes), style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                text = "فضای اشغال‌شده مدل‌ها",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = PersianFormat.bytes(totalOccupiedBytes),
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${PersianFormat.number(readyCount)} مدل آماده اجرا روی حافظه داخلی",
+                                text = "${PersianFormat.number(readyCount)} از ${PersianFormat.number(modelManager.modules.size)} بسته روی گوشی آماده است",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = LocalExtendedColors.current.textMuted
                             )
@@ -148,15 +137,10 @@ fun ModelsScreen(
                 item {
                     ModernCard(contentPadding = PaddingValues(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.WifiOff,
-                                contentDescription = null,
-                                tint = StatusWarning,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "اتصال اینترنت قطع است. مدل‌های دانلودشده بدون اینترنت کار می‌کنند؛ فقط برای دریافت مدل جدید به اینترنت نیاز است.",
+                                text = "اینترنت قطع است. بسته‌های دانلودشده بدون اینترنت کار می‌کنند؛ فقط برای دریافت بسته جدید اینترنت لازم است.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -168,7 +152,7 @@ fun ModelsScreen(
             if (!allAsrReady) {
                 item {
                     GradientActionButton(
-                        text = "دانلود هم‌زمان مدل‌های گفتار فارسی (TinyASR + VAD)",
+                        text = "دانلود هم‌زمان بسته تبدیل صدای فارسی (~۳۶ مگابایت)",
                         icon = Icons.Outlined.CloudDownload,
                         onClick = { modelManager.downloadAllAsrModels() },
                         modifier = Modifier.fillMaxWidth()
@@ -183,6 +167,13 @@ fun ModelsScreen(
                     status = status,
                     onDownloadOrResume = { modelManager.startDownload(module.id) },
                     onPause = { modelManager.pauseDownload(module.id) },
+                    onVerify = {
+                        val ok = modelManager.verifyModelIntegrity(module.id)
+                        onShowMessage(
+                            if (ok) "فایل‌های «${module.nameFa}» سالم و آماده اجرا هستند."
+                            else "فایل این مدل ناقص یا آسیب‌دیده است؛ لطفاً حذف و دوباره دانلود کنید."
+                        )
+                    },
                     onRequestDelete = { pendingDeleteModule = module }
                 )
             }
@@ -195,24 +186,19 @@ fun ModelsScreen(
         AlertDialog(
             onDismissRequest = { pendingDeleteModule = null },
             title = { Text("حذف ${target.nameFa}؟") },
-            text = {
-                Text("فایل این مدل از حافظه داخلی گوشی پاک می‌شود. هر زمان بخواهید می‌توانید دوباره آن را دانلود کنید.")
-            },
+            text = { Text("فایل این بسته از حافظه داخلی گوشی پاک می‌شود. هر زمان بخواهید می‌توانید دوباره دانلود کنید.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         modelManager.deleteModel(target.id)
                         pendingDeleteModule = null
+                        onShowMessage("بسته انتخاب‌شده حذف شد.")
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
-                ) {
-                    Text("حذف مدل")
-                }
+                ) { Text("حذف") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteModule = null }) {
-                    Text("انصراف")
-                }
+                TextButton(onClick = { pendingDeleteModule = null }) { Text("انصراف") }
             }
         )
     }
@@ -224,6 +210,7 @@ private fun ModelModuleCard(
     status: ModelStatus,
     onDownloadOrResume: () -> Unit,
     onPause: () -> Unit,
+    onVerify: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val extended = LocalExtendedColors.current
@@ -235,10 +222,7 @@ private fun ModelModuleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(42.dp)
@@ -246,106 +230,53 @@ private fun ModelModuleCard(
                             .background(BrandCyan.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Memory,
-                            contentDescription = null,
-                            tint = BrandCyan,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Icon(Icons.Outlined.Memory, contentDescription = null, tint = BrandCyan, modifier = Modifier.size(22.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text(
-                            text = module.nameFa,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = module.capability.titleFa,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = extended.textMuted
-                        )
+                        Text(module.nameFa, style = MaterialTheme.typography.titleMedium)
+                        Text(module.capability.titleFa, style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
                     }
                 }
 
                 when (status) {
                     is ModelStatus.ComingSoon -> ComingSoonPill()
-                    is ModelStatus.Ready -> StatusPill(
-                        text = "آماده استفاده",
-                        containerColor = StatusSuccess.copy(alpha = 0.16f),
-                        contentColor = StatusSuccess
-                    )
-                    is ModelStatus.Downloading -> StatusPill(
-                        text = "در حال دانلود",
-                        containerColor = BrandCyan.copy(alpha = 0.18f),
-                        contentColor = BrandCyan
-                    )
-                    is ModelStatus.Extracting -> StatusPill(
-                        text = "در حال استخراج",
-                        containerColor = BrandViolet.copy(alpha = 0.18f),
-                        contentColor = BrandViolet
-                    )
-                    is ModelStatus.Paused -> StatusPill(
-                        text = "متوقف‌شده",
-                        containerColor = StatusWarning.copy(alpha = 0.18f),
-                        contentColor = StatusWarning
-                    )
-                    is ModelStatus.Error -> StatusPill(
-                        text = "خطا در دانلود",
-                        containerColor = StatusError.copy(alpha = 0.16f),
-                        contentColor = StatusError
-                    )
-                    ModelStatus.NotDownloaded -> StatusPill(
-                        text = "دانلود نشده",
-                        containerColor = extended.surfaceElevated,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    is ModelStatus.Ready -> StatusPill("آماده استفاده", StatusSuccess.copy(alpha = 0.16f), StatusSuccess)
+                    is ModelStatus.Downloading -> StatusPill("در حال دانلود", BrandCyan.copy(alpha = 0.18f), BrandCyan)
+                    is ModelStatus.Extracting -> StatusPill("در حال استخراج", BrandViolet.copy(alpha = 0.18f), BrandViolet)
+                    is ModelStatus.Paused -> StatusPill("متوقف‌شده", StatusWarning.copy(alpha = 0.18f), StatusWarning)
+                    is ModelStatus.Error -> StatusPill("نیاز به بررسی", StatusError.copy(alpha = 0.16f), StatusError)
+                    ModelStatus.NotDownloaded -> StatusPill("دانلود نشده", extended.surfaceElevated, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            Text(
-                text = module.descriptionFa,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(module.descriptionFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            if (!module.isComingSoon) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "حجم دانلود: ${PersianFormat.bytes(module.downloadSizeBytes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extended.textMuted
-                    )
-                    if (status is ModelStatus.Ready) {
-                        Text(
-                            text = "فضای اشغال‌شده: ${PersianFormat.bytes(status.diskBytes)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StatusSuccess
-                        )
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("حجم دانلود: ${PersianFormat.bytes(module.downloadSizeBytes)}", style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
+                if (status is ModelStatus.Ready) {
+                    Text("فضای اشغال‌شده: ${PersianFormat.bytes(status.diskBytes)}", style = MaterialTheme.typography.labelSmall, color = StatusSuccess)
                 }
             }
 
-            // Progress area for downloading / paused / extracting / error with partial bytes
             val progressInfo: Triple<Float, String, Boolean>? = when (status) {
                 is ModelStatus.Downloading -> Triple(
                     status.progress,
-                    "${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)}",
+                    buildString {
+                        append("${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)}")
+                        if (status.bytesPerSecond > 0L) append(" • ${PersianFormat.speed(status.bytesPerSecond)}")
+                    },
                     false
                 )
                 is ModelStatus.Paused -> Triple(
                     status.progress,
-                    "ذخیره‌شده: ${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)} (ادامه از همین‌جا)",
+                    "ذخیره‌شده: ${PersianFormat.bytes(status.downloadedBytes)} از ${PersianFormat.bytes(status.totalBytes)} (ادامه از همین نقطه)",
                     false
                 )
-                is ModelStatus.Extracting -> Triple(
-                    1f,
-                    "در حال استخراج فایل فشرده به حافظه داخلی...",
-                    true
-                )
+                is ModelStatus.Extracting -> Triple(1f, "در حال استخراج و بررسی سلامت فایل...", true)
                 is ModelStatus.Error -> if (status.downloadedBytes > 0L && status.totalBytes > 0L) {
                     Triple(
                         (status.downloadedBytes.toFloat() / status.totalBytes).coerceIn(0f, 1f),
@@ -383,17 +314,9 @@ private fun ModelModuleCard(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = caption,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!indeterminate) {
-                                Text(
-                                    text = PersianFormat.percent(pct),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = BrandCyan
-                                )
+                                Text(PersianFormat.percent(pct), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = BrandCyan)
                             }
                         }
                     }
@@ -401,99 +324,66 @@ private fun ModelModuleCard(
             }
 
             if (status is ModelStatus.Error) {
-                Text(
-                    text = status.messageFa,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StatusError
-                )
+                Text(status.messageFa, style = MaterialTheme.typography.bodySmall, color = StatusError)
             }
 
-            // Action Buttons
-            if (!module.isComingSoon) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    when (status) {
-                        ModelStatus.NotDownloaded -> {
-                            GradientActionButton(
-                                text = "دانلود مدل",
-                                icon = Icons.Outlined.CloudDownload,
-                                onClick = onDownloadOrResume,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        is ModelStatus.Downloading -> {
-                            OutlinedButton(
-                                onClick = onPause,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("توقف موقت (با قابلیت ادامه)")
-                            }
-                        }
-                        is ModelStatus.Paused, is ModelStatus.Error -> {
-                            val hasPartial = (status is ModelStatus.Paused && status.downloadedBytes > 0L) ||
-                                (status is ModelStatus.Error && status.downloadedBytes > 0L)
-                            GradientActionButton(
-                                text = if (hasPartial) "ادامه دانلود" else "تلاش مجدد",
-                                icon = Icons.Outlined.PlayArrow,
-                                onClick = onDownloadOrResume,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (hasPartial) {
-                                OutlinedButton(
-                                    onClick = onRequestDelete,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError),
-                                    modifier = Modifier.height(52.dp)
-                                ) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف")
-                                }
-                            }
-                        }
-                        is ModelStatus.Extracting -> {
-                            // Busy extracting; keep UI clean and non-blocking
-                        }
-                        is ModelStatus.Ready -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = null,
-                                        tint = StatusSuccess,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "نصب‌شده روی دستگاه",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = StatusSuccess
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = onRequestDelete,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("حذف")
-                                }
-                            }
-                        }
-                        ModelStatus.ComingSoon -> Unit
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (status) {
+                    ModelStatus.NotDownloaded -> {
+                        GradientActionButton(
+                            text = "دانلود بسته",
+                            icon = Icons.Outlined.CloudDownload,
+                            onClick = onDownloadOrResume,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
+                    is ModelStatus.Downloading -> {
+                        OutlinedButton(onClick = onPause, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("توقف موقت (با قابلیت ادامه)")
+                        }
+                    }
+                    is ModelStatus.Paused, is ModelStatus.Error -> {
+                        val hasPartial = (status is ModelStatus.Paused && status.downloadedBytes > 0L) ||
+                            (status is ModelStatus.Error && status.downloadedBytes > 0L)
+                        GradientActionButton(
+                            text = if (hasPartial) "ادامه دانلود" else "دانلود مجدد",
+                            icon = Icons.Outlined.PlayArrow,
+                            onClick = onDownloadOrResume,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = onRequestDelete,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError),
+                            modifier = Modifier.height(52.dp)
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف")
+                        }
+                    }
+                    is ModelStatus.Extracting -> Unit
+                    is ModelStatus.Ready -> {
+                        OutlinedButton(
+                            onClick = onVerify,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.VerifiedUser, contentDescription = null, tint = StatusSuccess, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("بررسی سلامت")
+                        }
+                        OutlinedButton(
+                            onClick = onRequestDelete,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusError)
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("حذف")
+                        }
+                    }
+                    ModelStatus.ComingSoon -> Unit
                 }
             }
         }

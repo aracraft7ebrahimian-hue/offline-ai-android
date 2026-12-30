@@ -3,9 +3,10 @@ package com.offlineai.app.model
 import android.content.Context
 import com.offlineai.app.core.network.ConnectivityObserver
 import com.offlineai.app.model.modules.OfflineChatModelModule
+import com.offlineai.app.model.modules.OfflineOcrModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.SemanticEmbeddingModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
-import com.offlineai.app.model.modules.TextToSpeechModelModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,15 +23,9 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 
-data class ModelEntryUi(
-    val module: AiModelModule,
-    val status: ModelStatus
-)
-
 /**
- * Coordinates all AI model modules (download, resume, pause, delete, disk accounting).
- * Models are stored privately under `context.filesDir/models/<module_id>/` and are never
- * bundled inside the APK.
+ * Coordinates all 5 modular offline AI models (ASR, VAD, Shardy Offline Chat, OCR, Semantic Search):
+ * resumable download with live speed, pause/resume, file integrity check, delete, and disk accounting.
  */
 class ModelManager(
     context: Context,
@@ -43,7 +38,8 @@ class ModelManager(
         PersianAsrModelModule,
         SileroVadModelModule,
         OfflineChatModelModule,
-        TextToSpeechModelModule
+        OfflineOcrModelModule,
+        SemanticEmbeddingModelModule
     )
 
     private val downloader = ResumableDownloader()
@@ -60,6 +56,10 @@ class ModelManager(
         refreshDiskStates()
     }
 
+    fun areAsrModelsReady(): Boolean =
+        PersianAsrModelModule.isReadyOnDisk(modelsRootDir) &&
+            SileroVadModelModule.isReadyOnDisk(modelsRootDir)
+
     fun refreshDiskStates() {
         val updated = LinkedHashMap<String, ModelStatus>(modules.size)
         var totalBytes = 0L
@@ -75,7 +75,18 @@ class ModelManager(
 
             updated[module.id] = when {
                 module.isComingSoon -> ModelStatus.ComingSoon
-                module.isReadyOnDisk(modelsRootDir) -> ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir))
+                module.isReadyOnDisk(modelsRootDir) -> {
+                    val healthy = module.verifyIntegrity(modelsRootDir)
+                    if (healthy) {
+                        ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir), verifiedHealthy = true)
+                    } else {
+                        ModelStatus.Error(
+                            messageFa = "فایل این مدل ناقص یا آسیب‌دیده است. لطفاً آن را حذف و دوباره دانلود کنید.",
+                            downloadedBytes = 0L,
+                            totalBytes = module.downloadSizeBytes
+                        )
+                    }
+                }
                 else -> {
                     val partial = module.partialDownloadBytes(modelsRootDir)
                     if (partial > 0L) {
@@ -88,6 +99,24 @@ class ModelManager(
         }
         _statuses.value = updated
         _totalOccupiedBytes.value = totalBytes
+    }
+
+    fun verifyModelIntegrity(moduleId: String): Boolean {
+        val module = modules.find { it.id == moduleId } ?: return false
+        val ok = module.verifyIntegrity(modelsRootDir)
+        if (!ok && module.isReadyOnDisk(modelsRootDir)) {
+            updateStatus(
+                moduleId,
+                ModelStatus.Error(
+                    messageFa = "بررسی سلامت فایل ناموفق بود؛ لطفاً حذف و دوباره دانلود کنید.",
+                    downloadedBytes = 0L,
+                    totalBytes = module.downloadSizeBytes
+                )
+            )
+        } else if (ok) {
+            updateStatus(moduleId, ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir), true))
+        }
+        return ok
     }
 
     fun isPersianAsrReady(): Boolean =
@@ -107,6 +136,21 @@ class ModelManager(
         OfflineChatModelModule.primaryFile(modelsRootDir)
             ?.takeIf { OfflineChatModelModule.isReadyOnDisk(modelsRootDir) }
 
+    fun isOfflineOcrReady(): Boolean =
+        OfflineOcrModelModule.isReadyOnDisk(modelsRootDir)
+
+    /** Parent folder containing `tessdata/fas.traineddata` and `tessdata/eng.traineddata`. */
+    fun ocrDataParentDir(): File? =
+        OfflineOcrModelModule.moduleDir(modelsRootDir)
+            .takeIf { OfflineOcrModelModule.isReadyOnDisk(modelsRootDir) }
+
+    fun isSemanticEmbeddingReady(): Boolean =
+        SemanticEmbeddingModelModule.isReadyOnDisk(modelsRootDir)
+
+    fun semanticEmbeddingFile(): File? =
+        SemanticEmbeddingModelModule.primaryFile(modelsRootDir)
+            ?.takeIf { SemanticEmbeddingModelModule.isReadyOnDisk(modelsRootDir) }
+
     fun downloadAllAsrModels() {
         if (!PersianAsrModelModule.isReadyOnDisk(modelsRootDir)) {
             startDownload(PersianAsrModelModule.id)
@@ -119,7 +163,7 @@ class ModelManager(
     fun startDownload(moduleId: String) {
         val module = modules.find { it.id == moduleId } ?: return
         if (module.isComingSoon || module.artifacts.isEmpty()) return
-        if (module.isReadyOnDisk(modelsRootDir)) {
+        if (module.verifyIntegrity(modelsRootDir)) {
             refreshDiskStates()
             return
         }
@@ -139,14 +183,17 @@ class ModelManager(
         }
 
         val job = scope.launch {
-            val moduleDir = File(modelsRootDir, module.id).apply { mkdirs() }
+            val moduleDir = module.moduleDir(modelsRootDir).apply { mkdirs() }
             try {
                 val totalExpected = module.downloadSizeBytes
                 var completedArtifactsBytes = 0L
 
                 for (artifact in module.artifacts) {
-                    val existingFinal = File(moduleDir, artifact.finalFileName)
-                    if (existingFinal.exists() && existingFinal.length() > 1024L) {
+                    val existingFinal = artifact.resolveFinalFile(moduleDir)
+                    val minValid = if (artifact.expectedUncompressedBytes > 10_000_000L) {
+                        (artifact.expectedUncompressedBytes * 95L) / 100L
+                    } else 1024L
+                    if (existingFinal.exists() && existingFinal.length() >= minValid) {
                         completedArtifactsBytes += artifact.expectedCompressedBytes
                         continue
                     }
@@ -154,13 +201,14 @@ class ModelManager(
                     downloader.downloadAndPrepare(
                         artifact = artifact,
                         moduleDir = moduleDir,
-                        onProgress = { dl, artTotal ->
+                        onProgress = { dl, artTotal, speedBps ->
                             val grandTotal = maxOf(totalExpected, completedArtifactsBytes + artTotal)
                             updateStatus(
                                 moduleId,
                                 ModelStatus.Downloading(
                                     downloadedBytes = completedArtifactsBytes + dl,
-                                    totalBytes = grandTotal
+                                    totalBytes = grandTotal,
+                                    bytesPerSecond = speedBps
                                 )
                             )
                         },
@@ -171,7 +219,19 @@ class ModelManager(
                     completedArtifactsBytes += artifact.expectedCompressedBytes
                 }
 
-                updateStatus(moduleId, ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir)))
+                val healthy = module.verifyIntegrity(modelsRootDir)
+                if (healthy) {
+                    updateStatus(moduleId, ModelStatus.Ready(module.occupiedDiskBytes(modelsRootDir), true))
+                } else {
+                    updateStatus(
+                        moduleId,
+                        ModelStatus.Error(
+                            messageFa = "فایل دانلودشده در بررسی سلامت تایید نشد. لطفاً دوباره دانلود کنید.",
+                            downloadedBytes = 0L,
+                            totalBytes = module.downloadSizeBytes
+                        )
+                    )
+                }
                 recalculateTotalBytes()
             } catch (_: CancellationException) {
                 val partial = module.partialDownloadBytes(modelsRootDir)

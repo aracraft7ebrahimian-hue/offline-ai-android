@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,16 +39,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
@@ -55,10 +60,9 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.StopCircle
-import androidx.compose.material.icons.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -84,13 +88,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,10 +105,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.offlineai.app.R
 import com.offlineai.app.core.config.AppConfig
 import com.offlineai.app.core.format.JalaliCalendar
 import com.offlineai.app.core.format.PersianFormat
 import com.offlineai.app.core.network.ConnectivityObserver
+import com.offlineai.app.core.security.SecureTokenStore
+import com.offlineai.app.core.storage.PreferencesRepository
+import com.offlineai.app.core.storage.UserPreferences
 import com.offlineai.app.core.storage.chat.ChatMessageEntity
 import com.offlineai.app.core.storage.chat.ChatRepository
 import com.offlineai.app.core.storage.chat.ChatSessionEntity
@@ -109,6 +120,7 @@ import com.offlineai.app.engine.asr.AudioRecorder
 import com.offlineai.app.engine.asr.TinyAsrEngine
 import com.offlineai.app.engine.chat.AndroidTtsSpeaker
 import com.offlineai.app.engine.chat.LlamaEngine
+import com.offlineai.app.engine.chat.ShardyOnlineClient
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.OfflineChatModelModule
@@ -125,6 +137,7 @@ import com.offlineai.app.ui.theme.RecordCrimson
 import com.offlineai.app.ui.theme.StatusError
 import com.offlineai.app.ui.theme.StatusSuccess
 import com.offlineai.app.ui.theme.StatusWarning
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
@@ -145,7 +158,7 @@ private val PERSIAN_STARTER_PROMPTS = listOf(
     ),
     StarterPrompt(
         label = "ایده‌پردازی سریع",
-        promptText = "۵ ایده عملی و کم‌هزینه برای شروع یک کار آنلاین در ایران پیشنهاد بده."
+        promptText = "۵ ایده عملی و کم‌هزینه برای شروع یک کار آنلاین پیشنهاد بده."
     )
 )
 
@@ -154,23 +167,32 @@ private val PERSIAN_STARTER_PROMPTS = listOf(
 fun ChatScreen(
     modelManager: ModelManager,
     connectivityObserver: ConnectivityObserver,
+    preferencesRepository: PreferencesRepository,
+    tokenStore: SecureTokenStore,
+    onlineClient: ShardyOnlineClient,
     llamaEngine: LlamaEngine,
     tinyAsrEngine: TinyAsrEngine,
     audioRecorder: AudioRecorder,
     chatRepository: ChatRepository,
     ttsSpeaker: AndroidTtsSpeaker,
     initialSessionId: Long?,
+    initialMode: ChatMode?,
     initialDraftText: String?,
     onDraftConsumed: () -> Unit,
     outputFontSizeSp: Float,
+    showBackButton: Boolean,
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenTokenSetup: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val vm: ChatViewModel = viewModel(
         factory = ChatViewModel.Factory(
             llamaEngine = llamaEngine,
+            onlineClient = onlineClient,
+            tokenStore = tokenStore,
             tinyAsrEngine = tinyAsrEngine,
             audioRecorder = audioRecorder,
             modelManager = modelManager,
@@ -183,16 +205,20 @@ fun ChatScreen(
     val sessions by vm.sessions.collectAsState()
     val historyQuery by vm.historySearchQuery.collectAsState()
     val modelStatuses by modelManager.statuses.collectAsState()
+    val hasToken by tokenStore.hasTokenFlow.collectAsState()
+    val prefs by preferencesRepository.preferencesFlow.collectAsState(initial = UserPreferences())
     val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
     val speakingMsgId by ttsSpeaker.speakingMessageId.collectAsState()
 
     val chatModelStatus = modelStatuses[OfflineChatModelModule.id] ?: ModelStatus.NotDownloaded
-    val isChatModelReady = chatModelStatus is ModelStatus.Ready
+    val isOfflineModelReady = chatModelStatus is ModelStatus.Ready
 
     var showHistorySheet by remember { mutableStateOf(false) }
     var editingMessageText by remember { mutableStateOf<String?>(null) }
     var showMicPermissionDialog by remember { mutableStateOf(false) }
     var lowRamBannerDismissed by remember { mutableStateOf(false) }
+    var showOnlinePrivacyDialog by remember { mutableStateOf(false) }
+    var pendingOnlineSendText by remember { mutableStateOf<String?>(null) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -204,7 +230,11 @@ fun ChatScreen(
         }
     }
 
-    // Load initial session or external draft from ResultScreen ("ارسال به چت")
+    LaunchedEffect(initialMode) {
+        if (initialMode != null) {
+            vm.switchMode(initialMode)
+        }
+    }
     LaunchedEffect(initialSessionId) {
         if (initialSessionId != null && initialSessionId > 0L) {
             vm.openSession(initialSessionId)
@@ -216,15 +246,12 @@ fun ChatScreen(
             onDraftConsumed()
         }
     }
-
-    // Auto-load LLM into RAM when model is ready and Chat screen is open
-    LaunchedEffect(isChatModelReady) {
-        if (isChatModelReady) {
-            vm.preloadModelIfReady()
+    LaunchedEffect(isOfflineModelReady, uiState.chatMode) {
+        if (uiState.chatMode == ChatMode.OFFLINE && isOfflineModelReady) {
+            vm.preloadOfflineModelIfReady()
         }
     }
 
-    // Release LLM RAM & stop TTS immediately upon leaving ChatScreen so Voice stays lightweight
     DisposableEffect(Unit) {
         onDispose {
             ttsSpeaker.stop()
@@ -239,11 +266,18 @@ fun ChatScreen(
         }
     }
 
-    val lastUserMessageIndex = remember(messages) {
-        messages.indexOfLast { it.role == "user" }
-    }
-    val lastAssistantMessageIndex = remember(messages) {
-        messages.indexOfLast { it.role == "assistant" }
+    val lastUserMessageIndex = remember(messages) { messages.indexOfLast { it.role == "user" } }
+    val lastAssistantMessageIndex = remember(messages) { messages.indexOfLast { it.role == "assistant" } }
+    val extended = LocalExtendedColors.current
+
+    fun triggerSend(overrideText: String? = null) {
+        if (uiState.chatMode == ChatMode.ONLINE && !prefs.onlinePrivacyAcknowledged) {
+            pendingOnlineSendText = overrideText ?: uiState.inputText
+            showOnlinePrivacyDialog = true
+        } else {
+            ttsSpeaker.stop()
+            vm.sendMessage(overrideText)
+        }
     }
 
     Column(
@@ -252,17 +286,22 @@ fun ChatScreen(
             .imePadding()
     ) {
         PersianScreenTopBar(
-            title = "چت آفلاین",
+            title = if (uiState.chatMode == ChatMode.OFFLINE) "شاردی آفلاین" else "شاردی آنلاین",
             subtitle = when {
-                !isChatModelReady -> "مدل Qwen3.5-2B هنوز دانلود نشده است"
-                uiState.engineState == ChatEngineState.LOADING_MODEL -> "در حال بارگذاری مدل در رم گوشی..."
-                uiState.engineState == ChatEngineState.GENERATING -> "در حال نوشتن پاسخ..."
+                uiState.chatMode == ChatMode.ONLINE -> {
+                    if (!hasToken) "نیاز به ورود توکن شخصی شاردی"
+                    else if (!isOnline) "اینترنت قطع است — می‌توانید روی آفلاین بروید"
+                    else "متصل با توکن شخصی شما • پاسخ جریانی"
+                }
+                !isOfflineModelReady -> "هسته آفلاین هنوز دانلود نشده است"
+                uiState.engineState == ChatEngineState.LOADING_MODEL -> "در حال آماده‌سازی شاردی آفلاین در رم..."
+                uiState.engineState == ChatEngineState.GENERATING -> "شاردی در حال نوشتن پاسخ..."
                 else -> {
                     val ctx = uiState.memoryProfile?.contextTokens ?: 2048
-                    "Qwen3.5-2B • کانتکست ${PersianFormat.number(ctx)} توکن • آفلاین"
+                    "کاملاً روی گوشی • حافظه گفتگو ${PersianFormat.number(ctx)} توکن"
                 }
             },
-            onBack = onBack,
+            onBack = if (showBackButton) onBack else null,
             actions = {
                 IconButton(onClick = { showHistorySheet = true }) {
                     Icon(
@@ -280,15 +319,44 @@ fun ChatScreen(
                     Icon(
                         imageVector = Icons.Outlined.AddComment,
                         contentDescription = "گفتگوی جدید",
-                        tint = BrandCyan
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
         )
 
-        // If Qwen3.5-2B is NOT downloaded, show Persian guide screen with size, ETA, and resumable download
-        if (!isChatModelReady) {
-            ChatModelSetupGuide(
+        // Permanent Offline / Online Mode Switcher & Destination Clarity Indicator
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(extended.surfaceElevated)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ChatModeChip(
+                label = "شاردی آفلاین",
+                icon = Icons.Outlined.CloudOff,
+                selected = uiState.chatMode == ChatMode.OFFLINE,
+                accentColor = BrandTurquoise,
+                onClick = { vm.switchMode(ChatMode.OFFLINE) },
+                modifier = Modifier.weight(1f)
+            )
+            ChatModeChip(
+                label = "شاردی آنلاین",
+                icon = Icons.Outlined.Language,
+                selected = uiState.chatMode == ChatMode.ONLINE,
+                accentColor = BrandViolet,
+                onClick = { vm.switchMode(ChatMode.ONLINE) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Gate 1: Offline mode without downloaded offline chat core
+        if (uiState.chatMode == ChatMode.OFFLINE && !isOfflineModelReady) {
+            OfflineChatSetupGuide(
                 status = chatModelStatus,
                 isOnline = isOnline,
                 onStartOrResumeDownload = { modelManager.startDownload(OfflineChatModelModule.id) },
@@ -298,9 +366,24 @@ fun ChatScreen(
             return@Column
         }
 
-        // Low-RAM gentle warning banner for 4 GB phones (auto power-saving mode)
+        // Gate 2: Online mode without token or without internet
+        if (uiState.chatMode == ChatMode.ONLINE && (!hasToken || !isOnline)) {
+            OnlineChatSetupGuide(
+                hasToken = hasToken,
+                isOnline = isOnline,
+                onOpenTokenSetup = onOpenTokenSetup,
+                onSwitchToOffline = { vm.switchMode(ChatMode.OFFLINE) }
+            )
+            return@Column
+        }
+
+        // Low-RAM gentle warning banner on 4 GB phones (Offline mode only)
         val memProfile = uiState.memoryProfile
-        AnimatedVisibility(visible = memProfile?.isLowRamWarning == true && !lowRamBannerDismissed) {
+        AnimatedVisibility(
+            visible = uiState.chatMode == ChatMode.OFFLINE &&
+                memProfile?.isLowRamWarning == true &&
+                !lowRamBannerDismissed
+        ) {
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 ModernCard(contentPadding = PaddingValues(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -312,7 +395,7 @@ fun ChatScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "حالت صرفه‌جویی خودکار فعال است (کانتکست ۲۰۴۸ توکن). برای سرعت و پایداری بهتر روی گوشی‌های ۴ گیگابایت رم، برنامه‌های باز دیگر را ببندید.",
+                            text = "حالت صرفه‌جویی خودکار فعال است (کانتکست ۲۰۴۸ توکن). برای اجرای روان‌تر روی گوشی‌های ۴ گیگابایت رم، اپ‌های باز دیگر را ببندید.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -321,18 +404,40 @@ fun ChatScreen(
                             onClick = { lowRamBannerDismissed = true },
                             modifier = Modifier.size(28.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "بستن",
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Outlined.Close, contentDescription = "بستن", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
         }
 
-        // Error Banner (Insufficient RAM / Incomplete Model / Decode Error)
+        // Transparent online destination notice strip
+        AnimatedVisibility(visible = uiState.chatMode == ChatMode.ONLINE) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BrandViolet.copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = BrandViolet,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "حالت آنلاین فعال است: پیام‌های این گفتگو با توکن خودتان ارسال می‌شوند.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BrandViolet
+                )
+            }
+        }
+
+        // Error Banner
         AnimatedVisibility(visible = uiState.errorMessage != null) {
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 ModernCard(contentPadding = PaddingValues(12.dp)) {
@@ -356,14 +461,16 @@ fun ChatScreen(
                             OutlinedButton(
                                 onClick = {
                                     vm.clearError()
-                                    vm.preloadModelIfReady()
+                                    if (uiState.chatMode == ChatMode.OFFLINE) vm.preloadOfflineModelIfReady()
                                 },
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text("تلاش مجدد")
                             }
-                            TextButton(onClick = onOpenModels) {
-                                Text("بررسی در صفحه مدل‌ها")
+                            if (uiState.chatMode == ChatMode.ONLINE) {
+                                TextButton(onClick = onOpenTokenSetup) { Text("بررسی توکن") }
+                            } else {
+                                TextButton(onClick = onOpenModels) { Text("صفحه مدل‌ها") }
                             }
                         }
                     }
@@ -371,27 +478,27 @@ fun ChatScreen(
             }
         }
 
-        // Model Loading Indicator
+        // Loading Indicator
         AnimatedVisibility(visible = uiState.engineState == ChatEngineState.LOADING_MODEL) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(BrandCyan.copy(alpha = 0.12f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CircularProgressIndicator(
-                    color = BrandCyan,
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "در حال آماده‌سازی مدل Qwen3.5-2B در حافظه گوشی...",
+                    text = "در حال آماده‌سازی شاردی آفلاین در حافظه گوشی...",
                     style = MaterialTheme.typography.labelSmall,
-                    color = BrandCyan
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -409,38 +516,32 @@ fun ChatScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp),
+                            .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
+                        Image(
+                            painter = painterResource(R.drawable.shardy_logo),
+                            contentDescription = "لوگوی Shardy",
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(62.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            BrandTurquoise.copy(alpha = 0.22f),
-                                            BrandViolet.copy(alpha = 0.22f)
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = BrandTurquoise,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
+                        )
                         Text(
-                            text = "دستیار فارسی آفلاین آماده است",
+                            text = if (uiState.chatMode == ChatMode.OFFLINE) {
+                                "شاردی آفلاین آماده گفتگوست"
+                            } else {
+                                "شاردی آنلاین آماده گفتگوست"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "تمام گفتگوها فقط روی گوشی شما پردازش می‌شوند و با خروج از این صفحه رم گوشی خودکار آزاد می‌شود.",
+                            text = if (uiState.chatMode == ChatMode.OFFLINE) {
+                                "تمام پیام‌ها فقط روی خود گوشی پردازش می‌شوند و با خروج از چت رم گوشی خودکار آزاد می‌شود."
+                            } else {
+                                "گفتگوی آنلاین با توکن اختصاصی شما؛ هر زمان خواستید با یک لمس به شاردی آفلاین برگردید."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -468,7 +569,7 @@ fun ChatScreen(
                                     if (starter.promptText.endsWith("\n")) {
                                         vm.onInputChanged(starter.promptText)
                                     } else {
-                                        vm.sendMessage(starter.promptText)
+                                        triggerSend(starter.promptText)
                                     }
                                 }
                             )
@@ -483,9 +584,26 @@ fun ChatScreen(
                     .fillMaxWidth()
                     .weight(1f),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(messages, key = { _, msg -> msg.id }) { idx, msg ->
+                    val showDayHeader = idx == 0 ||
+                        !JalaliCalendar.isSameLocalDay(messages[idx - 1].createdAtMillis, msg.createdAtMillis)
+                    if (showDayHeader) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            StatusPill(
+                                text = JalaliCalendar.formatDateOnly(msg.createdAtMillis),
+                                containerColor = extended.surfaceElevated,
+                                contentColor = extended.textMuted
+                            )
+                        }
+                    }
+
                     val isStreamingThis = uiState.streamingMessageId == msg.id &&
                         uiState.engineState == ChatEngineState.GENERATING
                     val displayContent = if (isStreamingThis) uiState.streamingText else msg.content
@@ -501,7 +619,7 @@ fun ChatScreen(
                         outputFontSizeSp = outputFontSizeSp,
                         onCopy = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("OfflineAI Chat", displayContent))
+                            cm.setPrimaryClip(ClipData.newPlainText("Shardy Chat", displayContent))
                             onShowMessage("متن پاسخ کپی شد.")
                         },
                         onShare = {
@@ -512,13 +630,11 @@ fun ChatScreen(
                             context.startActivity(Intent.createChooser(shareIntent, "اشتراک‌گذاری پاسخ"))
                         },
                         onSpeakToggle = {
-                            ttsSpeaker.speak(msg.id, displayContent) { err ->
+                            ttsSpeaker.speak(msg.id, displayContent, prefs.ttsSpeed) { err ->
                                 onShowMessage(err)
                             }
                         },
-                        onEditUserMessage = {
-                            editingMessageText = msg.content
-                        },
+                        onEditUserMessage = { editingMessageText = msg.content },
                         onRegenerate = {
                             ttsSpeaker.stop()
                             vm.regenerateLastResponse()
@@ -526,7 +642,6 @@ fun ChatScreen(
                     )
                 }
 
-                // Continue button when generation was stopped mid-response or reached token limit
                 if (uiState.canContinueLastMessage && uiState.engineState != ChatEngineState.GENERATING) {
                     item {
                         Row(
@@ -542,11 +657,11 @@ fun ChatScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.PlayArrow,
                                     contentDescription = null,
-                                    tint = BrandCyan,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("ادامه پاسخ", color = BrandCyan)
+                                Text("ادامه پاسخ", color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -554,7 +669,7 @@ fun ChatScreen(
             }
         }
 
-        // Voice dictation status strip
+        // Offline Voice Dictation Strip
         AnimatedVisibility(visible = uiState.voiceStatusHint != null) {
             Row(
                 modifier = Modifier
@@ -578,7 +693,7 @@ fun ChatScreen(
             }
         }
 
-        // Bottom Composer Bar (Mic -> Offline TinyASR into field + Text Input + Send/Stop)
+        // Bottom Composer Bar
         ChatComposerBar(
             inputText = uiState.inputText,
             isGenerating = uiState.engineState == ChatEngineState.GENERATING,
@@ -596,15 +711,52 @@ fun ChatScreen(
                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
-            onSendClick = {
-                ttsSpeaker.stop()
-                vm.sendMessage()
-            },
+            onSendClick = { triggerSend() },
             onStopClick = { vm.stopGeneration() }
         )
     }
 
-    // Chat History Bottom Sheet (Search, Jalali date, single & bulk delete)
+    // First-time Online Privacy Confirmation Dialog
+    if (showOnlinePrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showOnlinePrivacyDialog = false
+                pendingOnlineSendText = null
+            },
+            title = { Text("اطلاع‌رسانی حریم خصوصی شاردی آنلاین") },
+            text = {
+                Text("در حالت «شاردی آنلاین»، پیام‌های همین گفتگو با توکن شخصی شما برای پردازش به سرور ارسال می‌شوند. در حالت «شاردی آفلاین» هیچ داده‌ای از گوشی خارج نمی‌شود. ادامه می‌دهید؟")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showOnlinePrivacyDialog = false
+                        val toSend = pendingOnlineSendText
+                        pendingOnlineSendText = null
+                        scope.launch {
+                            preferencesRepository.setOnlinePrivacyAcknowledged(true)
+                        }
+                        ttsSpeaker.stop()
+                        vm.sendMessage(toSend)
+                    }
+                ) {
+                    Text("متوجه شدم و ارسال کن")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOnlinePrivacyDialog = false
+                        pendingOnlineSendText = null
+                    }
+                ) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Chat History Sheet (for current mode: Offline or Online)
     if (showHistorySheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -613,6 +765,7 @@ fun ChatScreen(
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             ChatHistorySheetContent(
+                mode = uiState.chatMode,
                 sessions = sessions,
                 currentSessionId = uiState.currentSessionId,
                 searchQuery = historyQuery,
@@ -630,8 +783,8 @@ fun ChatScreen(
                     onShowMessage("گفتگو حذف شد.")
                 },
                 onDeleteAll = {
-                    vm.deleteAllSessions()
-                    onShowMessage("تمام تاریخچه گفتگوها پاک شد.")
+                    vm.deleteAllSessionsInCurrentMode()
+                    onShowMessage("گفتگوهای این بخش پاک شدند.")
                 }
             )
         }
@@ -673,13 +826,12 @@ fun ChatScreen(
         )
     }
 
-    // Mic Permission Denied Dialog
     if (showMicPermissionDialog) {
         AlertDialog(
             onDismissRequest = { showMicPermissionDialog = false },
             title = { Text("دسترسی میکروفون لازم است") },
             text = {
-                Text("برای تبدیل صدای شما به متن داخل کادر پیام (با مدل آفلاین TinyASR)، دسترسی میکروفون را از تنظیمات گوشی فعال کنید.")
+                Text("برای تبدیل صدای شما به متن داخل کادر پیام به‌صورت آفلاین، دسترسی میکروفون را از تنظیمات گوشی فعال کنید.")
             },
             confirmButton = {
                 TextButton(
@@ -705,7 +857,127 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatModelSetupGuide(
+private fun ChatModeChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(11.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) accentColor.copy(alpha = 0.6f) else Color.Transparent,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accentColor else LocalExtendedColors.current.textMuted,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onSurface else LocalExtendedColors.current.textMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnlineChatSetupGuide(
+    hasToken: Boolean,
+    isOnline: Boolean,
+    onOpenTokenSetup: () -> Unit,
+    onSwitchToOffline: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            ModernCard(highlightBorder = true, contentPadding = PaddingValues(20.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(R.drawable.shardy_logo),
+                            contentDescription = "لوگوی Shardy",
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (!hasToken) "ورود توکن شاردی آنلاین" else "اتصال اینترنت قطع است",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "شاردی آنلاین با توکن اختصاصی شما",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LocalExtendedColors.current.textMuted
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (!hasToken) {
+                            "برای استفاده از شاردی آنلاین کافی است توکن شخصی شاردی خود را یک‌بار در حافظه امن گوشی وارد کنید. بدون توکن هم می‌توانید همیشه از شاردی آفلاین استفاده کنید."
+                        } else {
+                            "برای چت آنلاین اتصال اینترنت لازم است. همین الان می‌توانید بدون اینترنت روی «شاردی آفلاین» جابه‌جا شوید."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (!hasToken) {
+                            GradientActionButton(
+                                text = "ورود توکن شاردی",
+                                icon = Icons.Outlined.Key,
+                                onClick = onOpenTokenSetup,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSwitchToOffline,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                        ) {
+                            Icon(Icons.Outlined.CloudOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("رفتن به شاردی آفلاین")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineChatSetupGuide(
     status: ModelStatus,
     isOnline: Boolean,
     onStartOrResumeDownload: () -> Unit,
@@ -716,13 +988,14 @@ private fun ChatModelSetupGuide(
     val isDownloading = status is ModelStatus.Downloading || status is ModelStatus.Extracting
     val isPaused = status is ModelStatus.Paused
     val errorMsg = (status as? ModelStatus.Error)?.messageFa
+    val speedBps = (status as? ModelStatus.Downloading)?.bytesPerSecond ?: 0L
     val downloadedBytes = when (status) {
         is ModelStatus.Downloading -> status.downloadedBytes
         is ModelStatus.Paused -> status.downloadedBytes
         is ModelStatus.Error -> status.downloadedBytes
         else -> 0L
     }
-    val totalBytes = AppConfig.QWEN35_2B_BYTES
+    val totalBytes = AppConfig.OFFLINE_CHAT_MODEL_BYTES
     val progress = (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
 
     LazyColumn(
@@ -734,36 +1007,22 @@ private fun ChatModelSetupGuide(
             ModernCard(highlightBorder = true, contentPadding = PaddingValues(20.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                        Image(
+                            painter = painterResource(R.drawable.shardy_logo),
+                            contentDescription = "لوگوی Shardy",
                             modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            BrandTurquoise.copy(alpha = 0.22f),
-                                            BrandViolet.copy(alpha = 0.22f)
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = BrandTurquoise,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "راه‌اندازی چت آفلاین (Qwen3.5-2B)",
+                                text = "راه‌اندازی شاردی آفلاین",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "لایسنس Apache 2.0 • کوانتایز Q4_K_M • موتور llama.cpp",
+                                text = "اجرای کاملاً محلی روی گوشی بدون اینترنت",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extended.textMuted
                             )
@@ -771,7 +1030,7 @@ private fun ChatModelSetupGuide(
                     }
 
                     Text(
-                        text = "برای گفتگوی کاملاً آفلاین روی گوشی، مدل Qwen3.5-2B باید یک‌بار روی حافظه داخلی دانلود شود. پس از دانلود، بدون هیچ اینترنت و سروری پاسخگوی شماست.",
+                        text = "برای گفتگوی فارسی، ترجمه، خلاصه‌سازی و ایجنت‌های کاملاً آفلاین، هسته شاردی آفلاین یک‌بار روی حافظه داخلی گوشی دانلود می‌شود.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -780,16 +1039,8 @@ private fun ChatModelSetupGuide(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        InfoPillTile(
-                            title = "حجم دانلود",
-                            value = PersianFormat.bytes(totalBytes),
-                            modifier = Modifier.weight(1f)
-                        )
-                        InfoPillTile(
-                            title = "زمان تقریبی",
-                            value = "۳ تا ۱۰ دقیقه",
-                            modifier = Modifier.weight(1f)
-                        )
+                        InfoPillTile("حجم دانلود", PersianFormat.bytes(totalBytes), Modifier.weight(1f))
+                        InfoPillTile("زمان تقریبی", "۳ تا ۱۰ دقیقه", Modifier.weight(1f))
                     }
 
                     if (isDownloading || isPaused || downloadedBytes > 0L) {
@@ -800,7 +1051,7 @@ private fun ChatModelSetupGuide(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(8.dp)),
-                                color = BrandCyan,
+                                color = MaterialTheme.colorScheme.primary,
                                 trackColor = extended.surfaceHighlight
                             )
                             Row(
@@ -808,18 +1059,21 @@ private fun ChatModelSetupGuide(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "${PersianFormat.bytes(downloadedBytes)} از ${PersianFormat.bytes(totalBytes)}",
+                                    text = buildString {
+                                        append("${PersianFormat.bytes(downloadedBytes)} از ${PersianFormat.bytes(totalBytes)}")
+                                        if (speedBps > 0L) append(" • ${PersianFormat.speed(speedBps)}")
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = PersianFormat.percent(progress),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = BrandCyan
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Text(
-                                text = "در صورت قطع شدن اینترنت، دانلود از همین نقطه ادامه می‌یابد.",
+                                text = "در صورت قطع اینترنت، دانلود از همین نقطه ادامه می‌یابد.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extended.textMuted
                             )
@@ -827,22 +1081,13 @@ private fun ChatModelSetupGuide(
                     }
 
                     if (errorMsg != null) {
-                        Text(
-                            text = errorMsg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = StatusError
-                        )
+                        Text(errorMsg, style = MaterialTheme.typography.bodySmall, color = StatusError)
                     } else if (!isOnline && !isDownloading) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.WifiOff,
-                                contentDescription = null,
-                                tint = StatusWarning,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "اتصال اینترنت برقرار نیست. برای دانلود اولیه مدل به وای‌فای یا اینترنت متصل شوید.",
+                                text = "اینترنت متصل نیست. برای دانلود اولیه بسته آفلاین به اینترنت متصل شوید.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StatusWarning
                             )
@@ -867,7 +1112,7 @@ private fun ChatModelSetupGuide(
                             }
                         } else {
                             GradientActionButton(
-                                text = if (downloadedBytes > 0L) "ادامه دانلود مدل" else "دانلود مدل چت",
+                                text = if (downloadedBytes > 0L) "ادامه دانلود" else "دانلود هسته آفلاین",
                                 icon = Icons.Outlined.CloudDownload,
                                 onClick = onStartOrResumeDownload,
                                 modifier = Modifier.weight(1f)
@@ -902,11 +1147,7 @@ private fun InfoPillTile(title: String, value: String, modifier: Modifier = Modi
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = extended.textMuted
-        )
+        Text(title, style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -933,15 +1174,11 @@ private fun StarterPromptChip(label: String, onClick: () -> Unit) {
             Icon(
                 imageVector = Icons.Outlined.AutoAwesome,
                 contentDescription = null,
-                tint = BrandCyan,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -986,11 +1223,11 @@ private fun ChatBubbleItem(
                         Modifier.background(
                             Brush.linearGradient(
                                 listOf(
-                                    BrandCyan.copy(alpha = if (extended.isDark) 0.24f else 0.16f),
-                                    BrandViolet.copy(alpha = if (extended.isDark) 0.26f else 0.14f)
+                                    extended.accentStart.copy(alpha = if (extended.isDark) 0.24f else 0.16f),
+                                    extended.accentEnd.copy(alpha = if (extended.isDark) 0.26f else 0.14f)
                                 )
                             )
-                        ).border(1.dp, BrandCyan.copy(alpha = 0.38f), bubbleShape)
+                        ).border(1.dp, extended.accentStart.copy(alpha = 0.42f), bubbleShape)
                     } else {
                         Modifier
                             .background(MaterialTheme.colorScheme.surface)
@@ -1003,13 +1240,13 @@ private fun ChatBubbleItem(
                 if (displayContent.isEmpty() && isStreaming) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
-                            color = BrandCyan,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "در حال تفکر و نگارش...",
+                            text = "شاردی در حال نگارش پاسخ...",
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.textMuted
                         )
@@ -1025,54 +1262,29 @@ private fun ChatBubbleItem(
                     )
                 }
 
-                // Footer: Persian time + quick actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = timeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extended.textMuted
-                    )
+                    Text(timeLabel, style = MaterialTheme.typography.labelSmall, color = extended.textMuted)
 
                     if (!isStreaming && displayContent.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (isUser && isLastUserMessage && !isBusy) {
-                                SmallBubbleIcon(
-                                    icon = Icons.Outlined.Edit,
-                                    contentDescription = "ویرایش پیام",
-                                    tint = BrandCyan,
-                                    onClick = onEditUserMessage
-                                )
+                                SmallBubbleIcon(Icons.Outlined.Edit, "ویرایش پیام", MaterialTheme.colorScheme.primary, onEditUserMessage)
                             }
                             if (!isUser) {
                                 SmallBubbleIcon(
-                                    icon = if (isSpeaking) Icons.Outlined.StopCircle else Icons.Outlined.VolumeUp,
+                                    icon = if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
                                     contentDescription = if (isSpeaking) "توقف خواندن" else "خواندن پاسخ",
                                     tint = if (isSpeaking) RecordCrimson else BrandTurquoise,
                                     onClick = onSpeakToggle
                                 )
-                                SmallBubbleIcon(
-                                    icon = Icons.Outlined.ContentCopy,
-                                    contentDescription = "کپی",
-                                    tint = extended.textMuted,
-                                    onClick = onCopy
-                                )
-                                SmallBubbleIcon(
-                                    icon = Icons.Outlined.Share,
-                                    contentDescription = "اشتراک‌گذاری",
-                                    tint = extended.textMuted,
-                                    onClick = onShare
-                                )
+                                SmallBubbleIcon(Icons.Outlined.ContentCopy, "کپی", extended.textMuted, onCopy)
+                                SmallBubbleIcon(Icons.Outlined.Share, "اشتراک‌گذاری", extended.textMuted, onShare)
                                 if (isLastAssistantMessage && !isBusy) {
-                                    SmallBubbleIcon(
-                                        icon = Icons.Outlined.Refresh,
-                                        contentDescription = "تولید دوباره",
-                                        tint = BrandViolet,
-                                        onClick = onRegenerate
-                                    )
+                                    SmallBubbleIcon(Icons.Outlined.Refresh, "تولید دوباره", BrandViolet, onRegenerate)
                                 }
                             }
                         }
@@ -1085,21 +1297,13 @@ private fun ChatBubbleItem(
 
 @Composable
 private fun SmallBubbleIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     tint: Color,
     onClick: () -> Unit
 ) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(30.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(17.dp)
-        )
+    IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
+        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -1127,34 +1331,22 @@ private fun ChatComposerBar(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Offline Mic button (TinyASR -> fills inputText without auto-send)
             Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isVoiceListening) RecordCrimson.copy(alpha = 0.2f)
-                        else extended.surfaceElevated
-                    )
-                    .border(
-                        1.dp,
-                        if (isVoiceListening) RecordCrimson else extended.cardBorder,
-                        CircleShape
-                    )
+                    .background(if (isVoiceListening) RecordCrimson.copy(alpha = 0.2f) else extended.surfaceElevated)
+                    .border(1.dp, if (isVoiceListening) RecordCrimson else extended.cardBorder, CircleShape)
                     .clickable(enabled = !isGenerating && !isVoiceFinalizing, onClick = onMicClick),
                 contentAlignment = Alignment.Center
             ) {
                 if (isVoiceFinalizing) {
-                    CircularProgressIndicator(
-                        color = BrandCyan,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                 } else {
                     Icon(
                         imageVector = if (isVoiceListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                        contentDescription = if (isVoiceListening) "توقف ضبط صدا" else "ورودی صوتی آفلاین",
-                        tint = if (isVoiceListening) RecordCrimson else BrandCyan,
+                        contentDescription = if (isVoiceListening) "توقف ضبط" else "ورودی صوتی آفلاین",
+                        tint = if (isVoiceListening) RecordCrimson else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1167,7 +1359,7 @@ private fun ChatComposerBar(
                 maxLines = 4,
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = BrandCyan,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = extended.cardBorder,
                     focusedContainerColor = extended.surfaceElevated,
                     unfocusedContainerColor = extended.surfaceElevated
@@ -1175,7 +1367,6 @@ private fun ChatComposerBar(
                 modifier = Modifier.weight(1f)
             )
 
-            // Send or Stop Button
             if (isGenerating) {
                 Box(
                     modifier = Modifier
@@ -1185,12 +1376,7 @@ private fun ChatComposerBar(
                         .clickable(onClick = onStopClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Stop,
-                        contentDescription = "توقف پاسخ",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Icon(Icons.Outlined.Stop, contentDescription = "توقف پاسخ", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
             } else {
                 val canSend = inputText.isNotBlank() && !isVoiceFinalizing
@@ -1200,9 +1386,7 @@ private fun ChatComposerBar(
                         .clip(CircleShape)
                         .background(
                             if (canSend) BrandGradientHorizontal
-                            else Brush.horizontalGradient(
-                                listOf(extended.surfaceHighlight, extended.surfaceHighlight)
-                            )
+                            else Brush.horizontalGradient(listOf(extended.surfaceHighlight, extended.surfaceHighlight))
                         )
                         .clickable(enabled = canSend, onClick = onSendClick),
                     contentAlignment = Alignment.Center
@@ -1221,6 +1405,7 @@ private fun ChatComposerBar(
 
 @Composable
 private fun ChatHistorySheetContent(
+    mode: ChatMode,
     sessions: List<ChatSessionEntity>,
     currentSessionId: Long?,
     searchQuery: String,
@@ -1244,23 +1429,17 @@ private fun ChatHistorySheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "تاریخچه گفتگوها",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تاریخچه ${mode.labelFa}", style = MaterialTheme.typography.titleLarge)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (sessions.isNotEmpty()) {
                     IconButton(onClick = { confirmClearAll = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteSweep,
-                            contentDescription = "حذف همه",
-                            tint = StatusError
-                        )
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "حذف همه", tint = StatusError)
                     }
                 }
                 TextButton(onClick = onNewChat) {
-                    Text("گفتگوی جدید", color = BrandCyan)
+                    Text("گفتگوی جدید", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -1269,7 +1448,7 @@ private fun ChatHistorySheetContent(
             value = searchQuery,
             onValueChange = onSearchChange,
             placeholder = { Text("جستجو در گفتگوها...") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = BrandCyan) },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1277,7 +1456,7 @@ private fun ChatHistorySheetContent(
 
         if (sessions.isEmpty()) {
             Text(
-                text = if (searchQuery.isBlank()) "هنوز گفتگویی ذخیره نشده است." else "نتیجه‌ای پیدا نشد.",
+                text = if (searchQuery.isBlank()) "هنوز گفتگویی در ${mode.labelFa} ذخیره نشده است." else "نتیجه‌ای پیدا نشد.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalExtendedColors.current.textMuted,
                 modifier = Modifier
@@ -1293,9 +1472,8 @@ private fun ChatHistorySheetContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(sessions, key = { it.id }) { session ->
-                    val isSelected = session.id == currentSessionId
                     ModernCard(
-                        highlightBorder = isSelected,
+                        highlightBorder = session.id == currentSessionId,
                         onClick = { onSelectSession(session.id) },
                         contentPadding = PaddingValues(14.dp)
                     ) {
@@ -1307,7 +1485,6 @@ private fun ChatHistorySheetContent(
                                 Text(
                                     text = session.title,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1317,16 +1494,8 @@ private fun ChatHistorySheetContent(
                                     color = LocalExtendedColors.current.textMuted
                                 )
                             }
-                            IconButton(
-                                onClick = { onDeleteSession(session.id) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "حذف گفتگو",
-                                    tint = LocalExtendedColors.current.textMuted,
-                                    modifier = Modifier.size(19.dp)
-                                )
+                            IconButton(onClick = { onDeleteSession(session.id) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف گفتگو", tint = LocalExtendedColors.current.textMuted, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -1338,8 +1507,8 @@ private fun ChatHistorySheetContent(
     if (confirmClearAll) {
         AlertDialog(
             onDismissRequest = { confirmClearAll = false },
-            title = { Text("حذف تمام گفتگوها؟") },
-            text = { Text("همه گفتگوهای آفلاین به‌صورت دائمی از گوشی پاک می‌شوند.") },
+            title = { Text("حذف گفتگوهای ${mode.labelFa}؟") },
+            text = { Text("همه گفتگوهای این بخش به‌صورت دائمی از گوشی پاک می‌شوند.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1352,9 +1521,7 @@ private fun ChatHistorySheetContent(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearAll = false }) {
-                    Text("انصراف")
-                }
+                TextButton(onClick = { confirmClearAll = false }) { Text("انصراف") }
             }
         )
     }
@@ -1362,11 +1529,6 @@ private fun ChatHistorySheetContent(
 
 private fun formatPersianClock(epochMillis: Long): String {
     val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
-    val raw = String.format(
-        Locale.US,
-        "%02d:%02d",
-        cal.get(Calendar.HOUR_OF_DAY),
-        cal.get(Calendar.MINUTE)
-    )
+    val raw = String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     return PersianFormat.digitsOnly(raw)
 }

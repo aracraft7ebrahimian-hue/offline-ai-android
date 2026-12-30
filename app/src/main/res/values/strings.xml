@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- نام موقت اپلیکیشن — برای تغییر نام کافی است این مقدار را ویرایش کنید -->
-    <string name="app_name">آفلاین‌ای‌آی</string>
+    <string name="app_name">Shardy</string>
+    <string name="widget_small_desc">میانبر سریع یادداشت صوتی و چت شاردی</string>
+    <string name="widget_medium_desc">ویجت شاردی برای یادداشت صوتی فوری و گفتگوی سریع</string>
 </resources>

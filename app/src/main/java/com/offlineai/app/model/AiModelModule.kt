@@ -1,40 +1,46 @@
 package com.offlineai.app.model
 
 import java.io.File
+import java.io.RandomAccessFile
 
-/**
- * Capability categories supported by OfflineAI's modular architecture.
- * Adding a new AI feature (such as Offline Chat or Text-to-Speech) requires implementing
- * [AiModelModule] and registering it in [ModelManager] without rewriting UI or storage logic.
- */
 enum class ModelCapability(val titleFa: String) {
     SPEECH_TO_TEXT("تبدیل صدا به متن"),
-    VOICE_ACTIVITY_DETECTION("تشخیص گفتار (VAD)"),
-    OFFLINE_CHAT("چت آفلاین"),
+    VOICE_ACTIVITY_DETECTION("تشخیص گفتار از سکوت"),
+    OFFLINE_CHAT("چت آفلاین شاردی"),
+    OFFLINE_OCR("خواندن عکس و متن (OCR)"),
+    SEMANTIC_SEARCH("جستجوی معنایی آفلاین"),
     TEXT_TO_SPEECH("تبدیل متن به صدا")
 }
 
-/**
- * Single downloadable file belonging to an [AiModelModule].
- */
 data class ModelArtifact(
     val id: String,
     val downloadUrl: String,
     val finalFileName: String,
     val expectedCompressedBytes: Long,
     val expectedUncompressedBytes: Long,
-    val isGzipped: Boolean
-)
+    val isGzipped: Boolean,
+    /** Optional relative subdirectory inside the module folder (e.g. "tessdata" for OCR). */
+    val subDir: String = "",
+    /** Optional 4-byte file header magic check (e.g. "GGUF") for integrity validation. */
+    val expectedMagicAscii: String? = null
+) {
+    fun resolveDir(moduleDir: File): File =
+        if (subDir.isBlank()) moduleDir else File(moduleDir, subDir)
 
-/**
- * Runtime lifecycle state of any model module.
- */
+    fun resolveFinalFile(moduleDir: File): File =
+        File(resolveDir(moduleDir), finalFileName)
+
+    fun resolvePartFile(moduleDir: File): File =
+        File(resolveDir(moduleDir), "$finalFileName.part")
+}
+
 sealed interface ModelStatus {
     data object ComingSoon : ModelStatus
     data object NotDownloaded : ModelStatus
     data class Downloading(
         val downloadedBytes: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val bytesPerSecond: Long = 0L
     ) : ModelStatus {
         val progress: Float
             get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -49,7 +55,7 @@ sealed interface ModelStatus {
     }
 
     data object Extracting : ModelStatus
-    data class Ready(val diskBytes: Long) : ModelStatus
+    data class Ready(val diskBytes: Long, val verifiedHealthy: Boolean = true) : ModelStatus
     data class Error(
         val messageFa: String,
         val downloadedBytes: Long = 0L,
@@ -57,10 +63,6 @@ sealed interface ModelStatus {
     ) : ModelStatus
 }
 
-/**
- * Unified contract implemented by every AI model module in the app.
- * Provides consistent download, delete, inspect, and execution readiness hooks.
- */
 interface AiModelModule {
     val id: String
     val nameFa: String
@@ -70,42 +72,61 @@ interface AiModelModule {
     val artifacts: List<ModelArtifact>
     val isComingSoon: Boolean get() = false
 
-    /** Approximate download size shown before download starts. */
     val downloadSizeBytes: Long
         get() = artifacts.sumOf { it.expectedCompressedBytes }
 
-    /** Resolves the final on-disk path of the primary artifact for execution. */
-    fun primaryFile(modelsRootDir: File): File? =
-        artifacts.firstOrNull()?.let { File(File(modelsRootDir, id), it.finalFileName) }
+    fun moduleDir(modelsRootDir: File): File = File(modelsRootDir, id)
 
-    /** Returns true when every artifact exists on disk and passes size sanity check. */
+    fun primaryFile(modelsRootDir: File): File? =
+        artifacts.firstOrNull()?.resolveFinalFile(moduleDir(modelsRootDir))
+
     fun isReadyOnDisk(modelsRootDir: File): Boolean {
         if (isComingSoon || artifacts.isEmpty()) return false
-        val dir = File(modelsRootDir, id)
+        val dir = moduleDir(modelsRootDir)
         return artifacts.all { artifact ->
-            val file = File(dir, artifact.finalFileName)
+            val file = artifact.resolveFinalFile(dir)
             val minValidBytes = if (artifact.expectedUncompressedBytes > 10_000_000L) {
                 (artifact.expectedUncompressedBytes * 95L) / 100L
             } else {
-                1024L
-            }
+                (artifact.expectedUncompressedBytes * 80L) / 100L
+            }.coerceAtLeast(1024L)
             file.exists() && file.length() >= minValidBytes
         }
     }
 
-    /** Total bytes currently occupied by this module on disk (including partial downloads). */
-    fun occupiedDiskBytes(modelsRootDir: File): Long {
-        val dir = File(modelsRootDir, id)
-        if (!dir.exists()) return 0L
-        return dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+    /** Deep file integrity check: size threshold + magic header verification where applicable. */
+    fun verifyIntegrity(modelsRootDir: File): Boolean {
+        if (!isReadyOnDisk(modelsRootDir)) return false
+        val dir = moduleDir(modelsRootDir)
+        return artifacts.all { artifact ->
+            val file = artifact.resolveFinalFile(dir)
+            val magic = artifact.expectedMagicAscii
+            if (magic.isNullOrEmpty()) {
+                true
+            } else {
+                runCatching {
+                    val buf = ByteArray(magic.length)
+                    RandomAccessFile(file, "r").use { raf ->
+                        if (raf.length() < magic.length) return@runCatching false
+                        raf.readFully(buf)
+                    }
+                    String(buf, Charsets.US_ASCII) == magic
+                }.getOrDefault(false)
+            }
+        }
     }
 
-    /** Bytes already downloaded in a `.part` file, enabling instant resume indication. */
+    fun occupiedDiskBytes(modelsRootDir: File): Long {
+        val dir = moduleDir(modelsRootDir)
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     fun partialDownloadBytes(modelsRootDir: File): Long {
-        val dir = File(modelsRootDir, id)
+        val dir = moduleDir(modelsRootDir)
         if (!dir.exists()) return 0L
         return artifacts.sumOf { artifact ->
-            val part = File(dir, "${artifact.finalFileName}.part")
+            val part = artifact.resolvePartFile(dir)
             if (part.exists()) part.length() else 0L
         }
     }

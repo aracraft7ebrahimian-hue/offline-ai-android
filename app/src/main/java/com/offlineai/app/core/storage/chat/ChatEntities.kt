@@ -11,7 +11,9 @@ data class ChatSessionEntity(
     val id: Long = 0L,
     val title: String,
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    /** "OFFLINE" or "ONLINE" */
+    val mode: String = "OFFLINE"
 )
 
 @Entity(

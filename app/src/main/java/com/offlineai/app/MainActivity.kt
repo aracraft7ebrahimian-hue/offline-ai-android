@@ -1,5 +1,6 @@
 package com.offlineai.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,21 +13,25 @@ import androidx.compose.runtime.getValue
 import com.offlineai.app.core.storage.UserPreferences
 import com.offlineai.app.ui.navigation.OfflineAiRoot
 import com.offlineai.app.ui.theme.OfflineAiTheme
+import com.offlineai.app.widget.ShardyWidgetHelper
 
 class MainActivity : ComponentActivity() {
+
+    private lateinit var appContainer: AppContainer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val appContainer = (application as OfflineAiApp).container
+        appContainer = (application as OfflineAiApp).container
+        handleWidgetIntent(intent)
 
         setContent {
             val prefs by appContainer.preferencesRepository.preferencesFlow
                 .collectAsState(initial = UserPreferences())
 
-            LaunchedEffect(prefs.isDarkTheme) {
-                if (prefs.isDarkTheme) {
+            LaunchedEffect(prefs.themeMode) {
+                if (prefs.themeMode.isDark) {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
                         navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -39,12 +44,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            OfflineAiTheme(darkTheme = prefs.isDarkTheme) {
+            OfflineAiTheme(themeMode = prefs.themeMode) {
                 OfflineAiRoot(
                     container = appContainer,
                     outputFontSizeSp = prefs.outputFontSizeSp
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        val target = intent?.getStringExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE)
+        if (!target.isNullOrBlank()) {
+            appContainer.pendingDeepLinkRoute.value = target
+            intent.removeExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE)
         }
     }
 }

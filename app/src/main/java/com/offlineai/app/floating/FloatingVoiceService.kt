@@ -1,0 +1,1013 @@
+package com.offlineai.app.floating
+
+import android.Manifest
+import android.animation.ValueAnimator
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import com.offlineai.app.AppContainer
+import com.offlineai.app.MainActivity
+import com.offlineai.app.OfflineAiApp
+import com.offlineai.app.R
+import com.offlineai.app.core.storage.UserPreferences
+import com.offlineai.app.engine.asr.AsrJsonCodec
+import com.offlineai.app.engine.asr.LiveAsrEvent
+import com.offlineai.app.engine.asr.TinyAsrEngine
+import com.offlineai.app.engine.asr.WordTimestamp
+import com.offlineai.app.ui.navigation.NavRoutes
+import com.offlineai.app.widget.ShardyWidgetHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Floating Offline Voice-to-Text Overlay Service for Shardy.
+ *
+ * Designed for 4 GB phones & zero idle battery drain:
+ * - Uses pure lightweight Android Views (no Compose tree in Service).
+ * - When idle, NO microphone, NO audio thread, and NO ASR processing run.
+ * - Tapping the floating Shardy icon starts 16 kHz mono offline TinyASR recording with live
+ *   waveform and real-time Persian text bubble.
+ * - Tapping again or pausing speech for the configured silence timeout ends recording, releases
+ *   all audio resources, auto-copies final text to clipboard ("کپی شد، بچسبان و بفرست"), and saves
+ *   the record to Shardy's local Room history tagged "شناور".
+ */
+class FloatingVoiceService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.offlineai.app.floating.START"
+        const val ACTION_STOP = "com.offlineai.app.floating.STOP"
+        const val ACTION_SHOW_ICON = "com.offlineai.app.floating.SHOW_ICON"
+        const val ACTION_HIDE_ICON = "com.offlineai.app.floating.HIDE_ICON"
+
+        private const val CHANNEL_ID = "shardy_floating_voice_channel"
+        private const val NOTIFICATION_ID = 3042
+
+        private val _isRunning = MutableStateFlow(false)
+        val isRunningFlow: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        private val _isIconHidden = MutableStateFlow(false)
+        val isIconHiddenFlow: StateFlow<Boolean> = _isIconHidden.asStateFlow()
+
+        fun startOverlay(context: Context) {
+            val intent = Intent(context, FloatingVoiceService::class.java).setAction(ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun showIcon(context: Context) {
+            val intent = Intent(context, FloatingVoiceService::class.java).setAction(ACTION_SHOW_ICON)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stopOverlay(context: Context) {
+            val intent = Intent(context, FloatingVoiceService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
+        }
+    }
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var container: AppContainer
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var bubbleSettings = FloatingBubbleSettings()
+    private var vazirFont: Typeface? = null
+
+    // Overlay views
+    private var bubbleView: FrameLayout? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var logoImageView: ImageView? = null
+    private var recordingRingView: View? = null
+
+    private var liveBubbleView: LinearLayout? = null
+    private var liveBubbleParams: WindowManager.LayoutParams? = null
+    private var liveTextView: TextView? = null
+    private var liveStatusView: TextView? = null
+    private var liveWaveformView: FloatingWaveformView? = null
+
+    private var dismissZoneView: FrameLayout? = null
+    private var menuView: LinearLayout? = null
+    private var toastPillView: TextView? = null
+
+    // Recording state
+    @Volatile
+    private var isRecording = false
+    private var recordingJob: Job? = null
+    private var liveSession: TinyAsrEngine.LiveAsrSession? = null
+    private var recordingStartMs: Long = 0L
+    private var pulseAnimator: ValueAnimator? = null
+    private var hideToastRunnable: Runnable? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        container = (application as OfflineAiApp).container
+        vazirFont = runCatching { ResourcesCompat.getFont(this, R.font.vazirmatn_regular) }.getOrNull()
+        createNotificationChannel()
+        observeSettings()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopAllAndExit()
+                return START_NOT_STICKY
+            }
+            ACTION_HIDE_ICON -> {
+                hideIconTemporarily()
+                return START_STICKY
+            }
+            ACTION_SHOW_ICON, ACTION_START, null -> {
+                if (!Settings.canDrawOverlays(this)) {
+                    stopAllAndExit()
+                    return START_NOT_STICKY
+                }
+                _isRunning.value = true
+                _isIconHidden.value = false
+                startOrUpdateForeground(recording = isRecording, iconHidden = false)
+                ensureBubbleAttached()
+                bubbleView?.visibility = View.VISIBLE
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopRecordingInternal(finalizeResult = false)
+        removeAllOverlayViews()
+        _isRunning.value = false
+        _isIconHidden.value = false
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun observeSettings() {
+        serviceScope.launch {
+            container.preferencesRepository.preferencesFlow.collectLatest { prefs: UserPreferences ->
+                bubbleSettings = prefs.floatingSettings
+                applyBubbleVisualSettings()
+            }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "آیکون شناور شاردی",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "اعلان سبک برای فعال بودن دکمه شناور تبدیل صدا به متن آفلاین"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(recording: Boolean, iconHidden: Boolean): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this, 10, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopPending = PendingIntent.getService(
+            this, 11,
+            Intent(this, FloatingVoiceService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = when {
+            recording -> "شاردی در حال ضبط صدای آفلاین..."
+            iconHidden -> "آیکون شناور شاردی پنهان است"
+            else -> "آیکون شناور شاردی فعال است"
+        }
+        val text = when {
+            recording -> "برای پایان ضبط روی آیکون بزنید یا لحظه‌ای مکث کنید"
+            iconHidden -> "برای نمایش دوباره آیکون روی دکمه زیر بزنید"
+            else -> "آماده ضبط آفلاین • در حالت عادی بدون مصرف باتری"
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_shardy)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openPending)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        if (iconHidden) {
+            val showPending = PendingIntent.getService(
+                this, 12,
+                Intent(this, FloatingVoiceService::class.java).setAction(ACTION_SHOW_ICON),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "نمایش دوباره آیکون", showPending)
+        }
+        builder.addAction(0, "توقف سرویس", stopPending)
+        return builder.build()
+    }
+
+    private fun startOrUpdateForeground(recording: Boolean, iconHidden: Boolean) {
+        val notification = buildNotification(recording, iconHidden)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                val fgsType = if (recording && hasMic) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                }
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (recording && hasMic) {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Throwable) {
+            // Fallback notification update without crashing
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun ensureBubbleAttached() {
+        if (bubbleView != null) return
+
+        val sizePx = dp(bubbleSettings.sizeDp)
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dm.widthPixels - sizePx - dp(14)
+            y = (dm.heightPixels * 0.38f).roundToInt()
+        }
+
+        val root = FrameLayout(this).apply {
+            alpha = bubbleSettings.opacity
+            clipToPadding = false
+        }
+
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#3300E5C4"))
+                setStroke(dp(3), Color.parseColor("#00E5C4"))
+            }
+            visibility = View.GONE
+        }
+        root.addView(ring, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val logoFrame = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#061532"), Color.parseColor("#112246"))
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(2), Color.parseColor("#22D3EE"))
+            }
+            elevation = dp(8).toFloat()
+            val pad = dp(5)
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.shardy_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        logoFrame.addView(logo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val innerLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ).apply {
+            val m = dp(3)
+            setMargins(m, m, m, m)
+        }
+        root.addView(logoFrame, innerLp)
+
+        attachTouchHandler(root, params)
+
+        bubbleView = root
+        bubbleParams = params
+        logoImageView = logo
+        recordingRingView = ring
+
+        runCatching { windowManager.addView(root, params) }
+    }
+
+    private fun applyBubbleVisualSettings() {
+        val view = bubbleView ?: return
+        val params = bubbleParams ?: return
+        val sizePx = dp(bubbleSettings.sizeDp)
+        view.alpha = bubbleSettings.opacity
+        if (params.width != sizePx || params.height != sizePx) {
+            params.width = sizePx
+            params.height = sizePx
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+        liveTextView?.setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp)
+    }
+
+    private fun attachTouchHandler(view: View, params: WindowManager.LayoutParams) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var isDragging = false
+        var longPressFired = false
+
+        val longPressRunnable = Runnable {
+            if (!isDragging) {
+                longPressFired = true
+                showQuickMenu()
+            }
+        }
+
+        view.setOnTouchListener { _, event ->
+            val dm = resources.displayMetrics
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    dismissQuickMenu()
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    isDragging = false
+                    longPressFired = false
+                    mainHandler.postDelayed(longPressRunnable, longPressTimeout)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).roundToInt()
+                    val dy = (event.rawY - initialTouchY).roundToInt()
+                    if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        isDragging = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        showDismissZone()
+                    }
+                    if (isDragging) {
+                        params.x = (initialX + dx).coerceIn(0, dm.widthPixels - params.width)
+                        params.y = (initialY + dy).coerceIn(dp(24), dm.heightPixels - params.height - dp(24))
+                        runCatching { windowManager.updateViewLayout(view, params) }
+                        updateLiveBubblePosition()
+                        highlightDismissZone(isOverDismissZone(event.rawX, event.rawY))
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    val overDismiss = isDragging && isOverDismissZone(event.rawX, event.rawY)
+                    hideDismissZone()
+                    if (overDismiss) {
+                        hideIconTemporarily()
+                    } else if (isDragging) {
+                        snapToNearestEdge(view, params)
+                    } else if (!longPressFired) {
+                        onBubbleTapped()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun isOverDismissZone(rawX: Float, rawY: Float): Boolean {
+        val dm = resources.displayMetrics
+        val centerX = dm.widthPixels / 2f
+        val targetY = dm.heightPixels - dp(92).toFloat()
+        val dist = sqrt((rawX - centerX) * (rawX - centerX) + (rawY - targetY) * (rawY - targetY))
+        return dist <= dp(78)
+    }
+
+    private fun snapToNearestEdge(view: View, params: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        val startX = params.x
+        val margin = dp(10)
+        val endX = if (startX + params.width / 2 < dm.widthPixels / 2) {
+            margin
+        } else {
+            dm.widthPixels - params.width - margin
+        }
+        ValueAnimator.ofInt(startX, endX).apply {
+            duration = 220L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                params.x = anim.animatedValue as Int
+                runCatching { windowManager.updateViewLayout(view, params) }
+                updateLiveBubblePosition()
+            }
+            start()
+        }
+    }
+
+    private fun showDismissZone() {
+        if (dismissZoneView != null) return
+        val zone = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#CCEF4444"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+        }
+        val cross = TextView(this).apply {
+            text = "×"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        zone.addView(cross, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val lp = WindowManager.LayoutParams(
+            dp(64),
+            dp(64),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(48)
+        }
+        dismissZoneView = zone
+        runCatching { windowManager.addView(zone, lp) }
+    }
+
+    private fun highlightDismissZone(active: Boolean) {
+        val zone = dismissZoneView ?: return
+        val scale = if (active) 1.22f else 1.0f
+        zone.animate().scaleX(scale).scaleY(scale).setDuration(100L).start()
+    }
+
+    private fun hideDismissZone() {
+        dismissZoneView?.let { runCatching { windowManager.removeView(it) } }
+        dismissZoneView = null
+    }
+
+    private fun showQuickMenu() {
+        dismissQuickMenu()
+        val bp = bubbleParams ?: return
+        val dm = resources.displayMetrics
+
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#F20F172A"))
+                setStroke(dp(1), Color.parseColor("#5522D3EE"))
+            }
+            elevation = dp(10).toFloat()
+            val p = dp(8)
+            setPadding(p, p, p, p)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        fun addItem(label: String, textColor: Int = Color.parseColor("#F1F5F9"), onClick: () -> Unit) {
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                vazirFont?.let { typeface = it }
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setOnClickListener {
+                    dismissQuickMenu()
+                    onClick()
+                }
+            }
+            menu.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        addItem("باز کردن شاردی") { openAppRoute(NavRoutes.HOME) }
+        addItem("تاریخچه") { openAppRoute(NavRoutes.HISTORY) }
+        addItem("تنظیمات") { openAppRoute(NavRoutes.SETTINGS) }
+        addItem("بستن آیکون", Color.parseColor("#F87171")) { stopAllAndExit() }
+
+        val menuWidth = dp(176)
+        val xPos = if (bp.x > dm.widthPixels / 2) {
+            (bp.x - menuWidth - dp(10)).coerceAtLeast(dp(12))
+        } else {
+            (bp.x + bp.width + dp(10)).coerceAtMost(dm.widthPixels - menuWidth - dp(12))
+        }
+        val yPos = bp.y.coerceIn(dp(48), dm.heightPixels - dp(240))
+
+        val lp = WindowManager.LayoutParams(
+            menuWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = xPos
+            y = yPos
+        }
+
+        menu.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                dismissQuickMenu()
+                true
+            } else {
+                false
+            }
+        }
+
+        menuView = menu
+        runCatching { windowManager.addView(menu, lp) }
+    }
+
+    private fun dismissQuickMenu() {
+        menuView?.let { runCatching { windowManager.removeView(it) } }
+        menuView = null
+    }
+
+    private fun openAppRoute(route: String) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(ShardyWidgetHelper.EXTRA_TARGET_ROUTE, route)
+        }
+        startActivity(intent)
+    }
+
+    private fun hideIconTemporarily() {
+        if (isRecording) {
+            stopRecordingInternal(finalizeResult = true)
+        }
+        dismissQuickMenu()
+        removeLiveBubble()
+        bubbleView?.visibility = View.GONE
+        _isIconHidden.value = true
+        startOrUpdateForeground(recording = false, iconHidden = true)
+        showToastPill("آیکون پنهان شد؛ از اعلان برگردانید")
+    }
+
+    private fun onBubbleTapped() {
+        dismissQuickMenu()
+        if (isRecording) {
+            stopRecordingInternal(finalizeResult = true)
+        } else {
+            startRecordingInternal()
+        }
+    }
+
+    private var committedWordsSnapshot = mutableListOf<WordTimestamp>()
+    private var latestLiveText = ""
+
+    private fun startRecordingInternal() {
+        if (isRecording) return
+
+        val hasMic = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            showToastPill("اجازه میکروفون داده نشده؛ از شاردی فعال کنید")
+            openAppRoute(NavRoutes.SETTINGS)
+            return
+        }
+
+        if (!container.modelManager.areAsrModelsReady()) {
+            showToastPill("مدل تبدیل صدا دانلود نشده؛ در حال باز کردن مدل‌ها")
+            openAppRoute(NavRoutes.MODELS)
+            return
+        }
+
+        isRecording = true
+        committedWordsSnapshot = mutableListOf()
+        latestLiveText = ""
+        recordingStartMs = SystemClock.elapsedRealtime()
+        startOrUpdateForeground(recording = true, iconHidden = false)
+        startPulseAnimation()
+        showLiveBubble("در حال آماده‌سازی میکروفون...")
+
+        recordingJob = serviceScope.launch {
+            var latestPartial = ""
+            val silenceTracker = SilenceAutoStopTracker(
+                silenceThresholdMs = bubbleSettings.silenceTimeoutMs
+            ).also { it.reset(SystemClock.elapsedRealtime()) }
+
+            try {
+                // Free heavy chat model if loaded so 4 GB phones stay smooth
+                if (container.llamaEngine.isLoaded) {
+                    withContext(Dispatchers.IO) { runCatching { container.llamaEngine.unload() } }
+                }
+
+                val session = withContext(Dispatchers.IO) {
+                    container.tinyAsrEngine.openLiveSession()
+                }
+                liveSession = session
+                updateLiveBubbleText(status = "در حال گوش دادن...", body = "")
+
+                var latestVisualAmp = 0f
+                container.audioRecorder.recordLoop(
+                    isPaused = { !isRecording },
+                    onAmplitude = { amp ->
+                        latestVisualAmp = amp
+                        liveWaveformView?.pushAmplitude(amp)
+                    },
+                    onAudioChunk = { floatSamples, length ->
+                        if (!isRecording) return@recordLoop
+
+                        val events = session.push(floatSamples, length)
+                        var changed = false
+                        for (event in events) {
+                            when (event) {
+                                is LiveAsrEvent.Commit -> {
+                                    committedWordsSnapshot.addAll(event.words)
+                                    latestPartial = ""
+                                    changed = true
+                                }
+                                is LiveAsrEvent.Replace -> {
+                                    committedWordsSnapshot.clear()
+                                    committedWordsSnapshot.addAll(event.words)
+                                    latestPartial = ""
+                                    changed = true
+                                }
+                                is LiveAsrEvent.Partial -> {
+                                    latestPartial = AsrJsonCodec.wordsToText(event.open + event.tail)
+                                    changed = true
+                                }
+                                is LiveAsrEvent.Eou -> Unit
+                            }
+                        }
+
+                        val combined = buildCombinedLiveText(committedWordsSnapshot, latestPartial)
+                        latestLiveText = combined
+                        if (changed) {
+                            mainHandler.post {
+                                updateLiveBubbleText(status = "در حال ضبط آفلاین...", body = combined)
+                            }
+                        }
+
+                        // Normalize visual amplitude back to approximate RMS scale for silence detector
+                        val approxRms = latestVisualAmp / 4.5f
+                        val shouldStop = silenceTracker.onSample(
+                            nowMs = SystemClock.elapsedRealtime(),
+                            audioRms = approxRms,
+                            currentText = combined
+                        )
+                        if (shouldStop && isRecording) {
+                            mainHandler.post {
+                                stopRecordingInternal(finalizeResult = true)
+                            }
+                        }
+                    }
+                )
+            } catch (t: kotlinx.coroutines.CancellationException) {
+                // Normal stop cancellation
+            } catch (t: Throwable) {
+                isRecording = false
+                stopPulseAnimation()
+                removeLiveBubble()
+                startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
+                showToastPill(t.message ?: "خطا در ضبط صدای آفلاین")
+            }
+        }
+    }
+
+    private fun stopRecordingInternal(finalizeResult: Boolean) {
+        if (!isRecording && liveSession == null) return
+        isRecording = false
+        stopPulseAnimation()
+
+        // Cancel coroutine to immediately stop & release AudioRecord (zero idle battery drain)
+        recordingJob?.cancel()
+        recordingJob = null
+
+        val session = liveSession
+        liveSession = null
+        val durationSec = ((SystemClock.elapsedRealtime() - recordingStartMs).coerceAtLeast(500L)) / 1000f
+
+        if (!finalizeResult || session == null) {
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { session?.close() }
+                runCatching { container.tinyAsrEngine.unload() }
+            }
+            removeLiveBubble()
+            startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
+            return
+        }
+
+        val fallbackText = latestLiveText
+        val wordsCopy = committedWordsSnapshot.toMutableList()
+        updateLiveBubbleText(status = "در حال نهایی‌سازی...", body = fallbackText)
+
+        serviceScope.launch {
+            val finalWords = withContext(Dispatchers.IO) {
+                val tailEvents = runCatching { session.finish() }.getOrDefault(emptyList())
+                for (event in tailEvents) {
+                    when (event) {
+                        is LiveAsrEvent.Commit -> wordsCopy.addAll(event.words)
+                        is LiveAsrEvent.Replace -> {
+                            wordsCopy.clear()
+                            wordsCopy.addAll(event.words)
+                        }
+                        is LiveAsrEvent.Partial -> Unit
+                        is LiveAsrEvent.Eou -> Unit
+                    }
+                }
+                runCatching { session.close() }
+                // Release ASR model from RAM right after finishing so idle memory/battery stays zero
+                runCatching { container.tinyAsrEngine.unload() }
+                wordsCopy
+            }
+
+            removeLiveBubble()
+            startOrUpdateForeground(recording = false, iconHidden = _isIconHidden.value)
+
+            val rawText = AsrJsonCodec.wordsToText(finalWords).ifBlank { fallbackText }
+            val outcome = FloatingClipboardHelper.finalizeText(
+                rawText = rawText,
+                autoCopyEnabled = bubbleSettings.autoCopyEnabled,
+                writer = AndroidClipboardWriter(this@FloatingVoiceService),
+                label = "Shardy"
+            )
+
+            if (outcome.sanitizedText.isNotBlank()) {
+                val segment = AsrJsonCodec.buildSegmentFromWords(finalWords)
+                val segmentsJson = AsrJsonCodec.segmentsToJson(listOfNotNull(segment))
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        container.historyRepository.saveNew(
+                            title = FloatingClipboardHelper.buildHistoryTitle(outcome.sanitizedText),
+                            text = outcome.sanitizedText,
+                            segmentsJson = segmentsJson,
+                            sourceType = "FLOATING",
+                            durationSeconds = durationSec,
+                            tagLabel = "شناور"
+                        )
+                    }
+                }
+            }
+            showToastPill(outcome.userMessageFa)
+        }
+    }
+
+    private fun buildCombinedLiveText(committed: List<WordTimestamp>, partial: String): String {
+        val committedText = AsrJsonCodec.wordsToText(committed)
+        return when {
+            committedText.isBlank() -> partial
+            partial.isBlank() -> committedText
+            else -> "$committedText $partial"
+        }.trim()
+    }
+
+    private fun showLiveBubble(initialStatus: String) {
+        removeLiveBubble()
+        val bp = bubbleParams ?: return
+        val dm = resources.displayMetrics
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#F20F172A"))
+                setStroke(dp(1), Color.parseColor("#6600E5C4"))
+            }
+            elevation = dp(10).toFloat()
+            val p = dp(12)
+            setPadding(p, dp(10), p, dp(10))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusTv = TextView(this).apply {
+            text = initialStatus
+            setTextColor(Color.parseColor("#00E5C4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            vazirFont?.let { typeface = it }
+        }
+        val wave = FloatingWaveformView(this)
+        header.addView(statusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(wave, LinearLayout.LayoutParams(dp(86), dp(22)))
+
+        val bodyTv = TextView(this).apply {
+            text = "صحبت کنید..."
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, bubbleSettings.bubbleFontSizeSp)
+            maxLines = 4
+            vazirFont?.let { typeface = it }
+            setPadding(0, dp(6), 0, 0)
+        }
+
+        box.addView(header)
+        box.addView(bodyTv)
+
+        val widthPx = (dm.widthPixels * 0.66f).roundToInt().coerceIn(dp(200), dp(300))
+        val lp = WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = computeLiveBubbleX(bp, widthPx, dm.widthPixels)
+            y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(180))
+        }
+
+        liveBubbleView = box
+        liveBubbleParams = lp
+        liveStatusView = statusTv
+        liveTextView = bodyTv
+        liveWaveformView = wave
+
+        runCatching { windowManager.addView(box, lp) }
+    }
+
+    private fun computeLiveBubbleX(bp: WindowManager.LayoutParams, bubbleWidth: Int, screenWidth: Int): Int {
+        return if (bp.x > screenWidth / 2) {
+            (bp.x - bubbleWidth - dp(10)).coerceAtLeast(dp(10))
+        } else {
+            (bp.x + bp.width + dp(10)).coerceAtMost(screenWidth - bubbleWidth - dp(10))
+        }
+    }
+
+    private fun updateLiveBubblePosition() {
+        val box = liveBubbleView ?: return
+        val lp = liveBubbleParams ?: return
+        val bp = bubbleParams ?: return
+        val dm = resources.displayMetrics
+        lp.x = computeLiveBubbleX(bp, lp.width, dm.widthPixels)
+        lp.y = bp.y.coerceIn(dp(36), dm.heightPixels - dp(180))
+        runCatching { windowManager.updateViewLayout(box, lp) }
+    }
+
+    private fun updateLiveBubbleText(status: String, body: String) {
+        liveStatusView?.text = status
+        liveTextView?.text = body.ifBlank { "صحبت کنید..." }
+    }
+
+    private fun removeLiveBubble() {
+        liveBubbleView?.let { runCatching { windowManager.removeView(it) } }
+        liveBubbleView = null
+        liveBubbleParams = null
+        liveStatusView = null
+        liveTextView = null
+        liveWaveformView = null
+    }
+
+    private fun startPulseAnimation() {
+        val ring = recordingRingView ?: return
+        ring.visibility = View.VISIBLE
+        pulseAnimator?.cancel()
+        pulseAnimator = ValueAnimator.ofFloat(1.0f, 1.28f).apply {
+            duration = 650L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { anim ->
+                val s = anim.animatedValue as Float
+                ring.scaleX = s
+                ring.scaleY = s
+                ring.alpha = 1.45f - s * 0.65f
+            }
+            start()
+        }
+    }
+
+    private fun stopPulseAnimation() {
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        recordingRingView?.apply {
+            visibility = View.GONE
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+        }
+    }
+
+    private fun showToastPill(message: String) {
+        mainHandler.post {
+            hideToastRunnable?.let { mainHandler.removeCallbacks(it) }
+            toastPillView?.let { runCatching { windowManager.removeView(it) } }
+            toastPillView = null
+
+            val pill = TextView(this).apply {
+                text = message
+                setTextColor(Color.parseColor("#04121F"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                vazirFont?.let { typeface = it }
+                gravity = Gravity.CENTER
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.parseColor("#00E5C4"), Color.parseColor("#38BDF8"))
+                ).apply {
+                    cornerRadius = dp(24).toFloat()
+                }
+                elevation = dp(10).toFloat()
+                setPadding(dp(20), dp(11), dp(20), dp(11))
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = dp(76)
+            }
+
+            toastPillView = pill
+            runCatching { windowManager.addView(pill, lp) }
+
+            val hideTask = Runnable {
+                toastPillView?.let { runCatching { windowManager.removeView(it) } }
+                toastPillView = null
+            }
+            hideToastRunnable = hideTask
+            mainHandler.postDelayed(hideTask, 2800L)
+        }
+    }
+
+    private fun removeAllOverlayViews() {
+        stopPulseAnimation()
+        hideDismissZone()
+        dismissQuickMenu()
+        removeLiveBubble()
+        hideToastRunnable?.let { mainHandler.removeCallbacks(it) }
+        toastPillView?.let { runCatching { windowManager.removeView(it) } }
+        toastPillView = null
+        bubbleView?.let { runCatching { windowManager.removeView(it) } }
+        bubbleView = null
+        bubbleParams = null
+    }
+
+    private fun stopAllAndExit() {
+        stopRecordingInternal(finalizeResult = false)
+        removeAllOverlayViews()
+        _isRunning.value = false
+        _isIconHidden.value = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).roundToInt()
+}

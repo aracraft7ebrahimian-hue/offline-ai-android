@@ -1,7 +1,7 @@
 package com.offlineai.app.engine.chat
 
 /**
- * Callback invoked from native llama.cpp thread for each valid UTF-8 token chunk.
+ * Callback invoked from native thread for each valid UTF-8 token chunk.
  * Return `true` to continue generating, or `false` to stop immediately.
  */
 interface LlamaTokenCallback {
@@ -9,7 +9,7 @@ interface LlamaTokenCallback {
 }
 
 /**
- * JNI declarations binding to `libllama_jni.so` (official llama.cpp compiled for arm64-v8a).
+ * JNI declarations binding to `libllama_jni.so` (arm64-v8a).
  * Preserved verbatim in proguard-rules.pro.
  */
 object LlamaNative {
@@ -30,7 +30,7 @@ object LlamaNative {
     fun requireAvailable() {
         loadError?.let { err ->
             throw IllegalStateException(
-                "موتور بومی چت آفلاین روی این دستگاه قابل بارگذاری نیست (نیاز به پردازنده ۶۴ بیتی ARM).",
+                "موتور بومی آفلاین شاردی روی این دستگاه قابل بارگذاری نیست (نیاز به پردازنده ۶۴ بیتی ARM).",
                 err
             )
         }
@@ -48,13 +48,6 @@ object LlamaNative {
 
     @JvmStatic external fun nativeRequestStop(handle: Long)
 
-    /**
-     * Returns:
-     *  0 = completed naturally (EOG)
-     *  1 = stopped by user
-     *  2 = max tokens budget reached (can continue)
-     * <0 = native decode error
-     */
     @JvmStatic external fun nativeGenerate(
         handle: Long,
         promptUtf8: ByteArray,
@@ -66,4 +59,17 @@ object LlamaNative {
     ): Int
 
     @JvmStatic external fun nativeFree(handle: Long)
+
+    // Embedding support for offline semantic search
+    @JvmStatic external fun nativeLoadEmbeddingModel(
+        modelPath: String,
+        nThreads: Int
+    ): Long
+
+    @JvmStatic external fun nativeComputeEmbedding(
+        handle: Long,
+        textUtf8: ByteArray
+    ): FloatArray?
+
+    @JvmStatic external fun nativeFreeEmbedding(handle: Long)
 }

@@ -393,7 +393,7 @@ fun AsrModelsSetupCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "مدل TinyASR فارسی + Silero VAD (مجموعاً ${PersianFormat.bytes(totalBytes)}) — فقط یک‌بار دانلود می‌شود.",
+                        text = "بسته تبدیل صدای فارسی به متن شاردی (مجموعاً ${PersianFormat.bytes(totalBytes)}) — فقط یک‌بار دانلود می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

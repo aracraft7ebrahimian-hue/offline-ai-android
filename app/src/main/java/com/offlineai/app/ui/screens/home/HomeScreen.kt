@@ -1,5 +1,6 @@
 package com.offlineai.app.ui.screens.home
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,15 +17,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,21 +49,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.offlineai.app.R
 import com.offlineai.app.core.config.AppConfig
-import com.offlineai.app.core.network.ConnectivityObserver
+import com.offlineai.app.core.security.SecureTokenStore
 import com.offlineai.app.model.ModelManager
 import com.offlineai.app.model.ModelStatus
 import com.offlineai.app.model.modules.OfflineChatModelModule
+import com.offlineai.app.model.modules.OfflineOcrModelModule
 import com.offlineai.app.model.modules.PersianAsrModelModule
+import com.offlineai.app.model.modules.SemanticEmbeddingModelModule
 import com.offlineai.app.model.modules.SileroVadModelModule
-import com.offlineai.app.ui.components.AsrModelsSetupCard
-import com.offlineai.app.ui.components.ComingSoonPill
+import com.offlineai.app.ui.components.FloatingVoiceToggleCard
 import com.offlineai.app.ui.components.GradientActionButton
-import com.offlineai.app.ui.components.ModelsReadyChip
 import com.offlineai.app.ui.components.ModernCard
-import com.offlineai.app.ui.components.PrivacyBanner
 import com.offlineai.app.ui.components.StatusPill
 import com.offlineai.app.ui.theme.BrandCyan
 import com.offlineai.app.ui.theme.BrandGradientDiagonal
@@ -58,96 +72,323 @@ import com.offlineai.app.ui.theme.BrandTurquoise
 import com.offlineai.app.ui.theme.BrandViolet
 import com.offlineai.app.ui.theme.LocalExtendedColors
 import com.offlineai.app.ui.theme.StatusSuccess
+import com.offlineai.app.ui.theme.StatusWarning
 
 @Composable
 fun HomeScreen(
     modelManager: ModelManager,
-    connectivityObserver: ConnectivityObserver,
+    tokenStore: SecureTokenStore,
     onOpenRecord: () -> Unit,
     onOpenFile: () -> Unit,
-    onOpenChat: () -> Unit,
-    onOpenModels: () -> Unit
+    onOpenChatOffline: () -> Unit,
+    onOpenChatOnline: () -> Unit,
+    onOpenAgent: () -> Unit,
+    onOpenTranslate: () -> Unit,
+    onOpenSmartNote: () -> Unit,
+    onOpenSubtitle: () -> Unit,
+    onOpenOcr: () -> Unit,
+    onOpenTextTools: () -> Unit,
+    onOpenTts: () -> Unit,
+    onOpenSemanticSearch: () -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenTokenSetup: () -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     val statuses by modelManager.statuses.collectAsState()
-    val isOnline by connectivityObserver.observeOnline().collectAsState(initial = connectivityObserver.isOnline())
+    val hasToken by tokenStore.hasTokenFlow.collectAsState()
+
     val isAsrReady = statuses[PersianAsrModelModule.id] is ModelStatus.Ready &&
         statuses[SileroVadModelModule.id] is ModelStatus.Ready
     val isChatReady = statuses[OfflineChatModelModule.id] is ModelStatus.Ready
+    val isOcrReady = statuses[OfflineOcrModelModule.id] is ModelStatus.Ready
+    val isEmbReady = statuses[SemanticEmbeddingModelModule.id] is ModelStatus.Ready
+
+    val extended = LocalExtendedColors.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Brand Header with Official Shardy Logo + Quick Models & Token buttons
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Image(
+                    painter = painterResource(R.drawable.shardy_logo),
+                    contentDescription = "لوگوی Shardy",
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = AppConfig.APP_DISPLAY_NAME,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            brush = BrandGradientDiagonal
-                        )
+                        text = AppConfig.APP_BRAND_EN,
+                        style = MaterialTheme.typography.headlineMedium.copy(brush = BrandGradientDiagonal)
                     )
                     Text(
-                        text = "هوش مصنوعی شخصی و آفلاین روی گوشی شما",
+                        text = AppConfig.APP_TAGLINE_FA,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (isAsrReady || isChatReady) {
-                    ModelsReadyChip()
+                IconButton(
+                    onClick = onOpenTokenSetup,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(extended.surfaceElevated)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = "توکن شاردی",
+                        tint = if (hasToken) StatusSuccess else BrandViolet,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                IconButton(
+                    onClick = onOpenModels,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(extended.surfaceElevated)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Memory,
+                        contentDescription = "مدیریت مدل‌ها",
+                        tint = BrandCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
 
+        // Concise Transparent Privacy Banner
         item {
-            PrivacyBanner()
-        }
-
-        if (!isAsrReady) {
-            item {
-                AsrModelsSetupCard(
-                    statuses = statuses,
-                    isOnline = isOnline,
-                    onDownloadAll = { modelManager.downloadAllAsrModels() },
-                    onPauseAll = {
-                        modelManager.pauseDownload(PersianAsrModelModule.id)
-                        modelManager.pauseDownload(SileroVadModelModule.id)
-                    },
-                    onOpenModels = onOpenModels
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                BrandTurquoise.copy(alpha = if (extended.isDark) 0.12f else 0.14f),
+                                BrandViolet.copy(alpha = if (extended.isDark) 0.12f else 0.10f)
+                            )
+                        )
+                    )
+                    .border(1.dp, BrandCyan.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = BrandTurquoise, modifier = Modifier.size(19.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "بخش آفلاین شاردی هیچ داده‌ای بیرون نمی‌فرستد؛ بخش آنلاین فقط با توکن خودتان و با اطلاع شما کار می‌کند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
 
-        // Active Hero Capability Card 1: Speech to Text
+        // 1. Speech-to-Text Card (Live Record + Audio File)
         item {
-            SpeechToTextHeroCard(
-                isAsrReady = isAsrReady,
-                onOpenRecord = onOpenRecord,
-                onOpenFile = onOpenFile
+            ModernCard(highlightBorder = true, contentPadding = PaddingValues(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FeatureIconBadge(Icons.Outlined.GraphicEq, BrandTurquoise)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text("تبدیل صدا به متن", style = MaterialTheme.typography.titleLarge)
+                                Text("ضبط زنده و فایل صوتی فارسی با تایم‌استمپ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        ReadinessBadge(ready = isAsrReady, readyText = "آماده", notReadyText = "نیاز به دانلود")
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        GradientActionButton(
+                            text = "ضبط زنده",
+                            icon = Icons.Outlined.Mic,
+                            onClick = onOpenRecord,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(extended.surfaceElevated)
+                                .border(1.dp, extended.cardBorder, RoundedCornerShape(16.dp))
+                                .clickable(onClick = onOpenFile),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.AudioFile, contentDescription = null, tint = BrandCyan, modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("فایل صوتی", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1B. Floating Offline Voice-to-Text Icon Toggle
+        item {
+            FloatingVoiceToggleCard(
+                modelManager = modelManager,
+                onOpenModels = onOpenModels,
+                onShowMessage = onShowMessage
             )
         }
 
-        // Active Hero Capability Card 2: Offline Chat (Activated in v2.0!)
+        // 2 & 3. Offline Chat & Online Chat Cards
         item {
-            OfflineChatHeroCard(
-                isChatReady = isChatReady,
-                onOpenChat = onOpenChat
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                HomeCapabilityTile(
+                    title = "شاردی آفلاین",
+                    subtitle = "چت فارسی روی گوشی",
+                    icon = Icons.Outlined.CloudOff,
+                    accent = BrandTurquoise,
+                    ready = isChatReady,
+                    readyLabel = "مدل آماده",
+                    notReadyLabel = "دانلود مدل",
+                    onClick = onOpenChatOffline,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeCapabilityTile(
+                    title = "شاردی آنلاین",
+                    subtitle = "چت با توکن شخصی",
+                    icon = Icons.Outlined.Language,
+                    accent = BrandViolet,
+                    ready = hasToken,
+                    readyLabel = "توکن فعال",
+                    notReadyLabel = "ورود توکن",
+                    onClick = onOpenChatOnline,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 4. Offline Agents Hero Card
+        item {
+            HomeWideCapabilityCard(
+                title = "ایجنت آفلاین شاردی",
+                subtitle = "ایجنت یادداشت، ایجنت متن، ایجنت فایل و گزارش روزانه به‌صورت مرحله‌به‌مرحله",
+                icon = Icons.Outlined.AutoAwesome,
+                accent = BrandViolet,
+                ready = isChatReady,
+                readyLabel = "۴ ایجنت آماده",
+                notReadyLabel = "نیاز به هسته آفلاین",
+                onClick = onOpenAgent
             )
         }
 
-        // Coming Soon Card: Text to Speech
+        // 5 & 6. Translate & Smart Voice Note
         item {
-            ComingSoonFeatureCard(
-                title = "متن به صدا",
-                description = "تبدیل متون فارسی به گفتار طبیعی با اجرای کامل مدل صوتی روی دستگاه شما.",
-                icon = Icons.Outlined.RecordVoiceOver,
-                accentColor = BrandTurquoise
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                HomeCapabilityTile(
+                    title = "ترجمه آفلاین",
+                    subtitle = "فارسی ↔ انگلیسی",
+                    icon = Icons.Outlined.Translate,
+                    accent = BrandCyan,
+                    ready = isChatReady,
+                    readyLabel = "آماده",
+                    notReadyLabel = "نیاز به مدل",
+                    onClick = onOpenTranslate,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeCapabilityTile(
+                    title = "یادداشت هوشمند",
+                    subtitle = "صدا + عنوان و خلاصه",
+                    icon = Icons.Outlined.EditNote,
+                    accent = BrandTurquoise,
+                    ready = isAsrReady,
+                    readyLabel = "آماده",
+                    notReadyLabel = "نیاز به صدا",
+                    onClick = onOpenSmartNote,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 7 & 8. Video Subtitles & Photo OCR
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                HomeCapabilityTile(
+                    title = "زیرنویس ویدیو",
+                    subtitle = "خروجی فایل SRT",
+                    icon = Icons.Outlined.Subtitles,
+                    accent = BrandViolet,
+                    ready = isAsrReady,
+                    readyLabel = "آماده",
+                    notReadyLabel = "نیاز به صدا",
+                    onClick = onOpenSubtitle,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeCapabilityTile(
+                    title = "عکس به متن (OCR)",
+                    subtitle = "فارسی و انگلیسی",
+                    icon = Icons.Outlined.DocumentScanner,
+                    accent = BrandCyan,
+                    ready = isOcrReady,
+                    readyLabel = "آماده",
+                    notReadyLabel = "۴٫۳ مگابایت",
+                    onClick = onOpenOcr,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 9. Text Summary/Polish + TTS + Semantic Search quick row
+        item {
+            HomeWideCapabilityCard(
+                title = "خلاصه‌سازی و اصلاح متن",
+                subtitle = "خلاصه کوتاه، خلاصه مفصل و متن ویرایش‌شده بدون اطلاعات جعلی",
+                icon = Icons.Outlined.AutoFixHigh,
+                accent = BrandCyan,
+                ready = isChatReady,
+                readyLabel = "آماده",
+                notReadyLabel = "نیاز به هسته آفلاین",
+                onClick = onOpenTextTools
             )
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                HomeCapabilityTile(
+                    title = "متن به صدا",
+                    subtitle = "خواندن فارسی + سرعت",
+                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    accent = BrandTurquoise,
+                    ready = true,
+                    readyLabel = "آماده",
+                    notReadyLabel = "",
+                    onClick = onOpenTts,
+                    modifier = Modifier.weight(1f)
+                )
+                HomeCapabilityTile(
+                    title = "جستجوی معنایی",
+                    subtitle = "جستجو در کل تاریخچه",
+                    icon = Icons.Outlined.Search,
+                    accent = BrandViolet,
+                    ready = isEmbReady,
+                    readyLabel = "هوشمند عمیق",
+                    notReadyLabel = "آماده / ۱۲۵ مگ",
+                    onClick = onOpenSemanticSearch,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         item { Spacer(modifier = Modifier.height(8.dp)) }
@@ -155,247 +396,89 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SpeechToTextHeroCard(
-    isAsrReady: Boolean,
-    onOpenRecord: () -> Unit,
-    onOpenFile: () -> Unit
-) {
-    val extended = LocalExtendedColors.current
-    ModernCard(
-        highlightBorder = true,
-        contentPadding = PaddingValues(20.dp)
+private fun FeatureIconBadge(icon: ImageVector, color: Color) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(color.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    BrandTurquoise.copy(alpha = 0.22f),
-                                    BrandViolet.copy(alpha = 0.22f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.GraphicEq,
-                        contentDescription = null,
-                        tint = BrandTurquoise,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "تبدیل صدا به متن",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "فارسی با نقطه‌گذاری و زمان‌بندی کلمات • موتور TinyASR",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Text(
-                text = "صدای خود را به‌صورت زنده ضبط کنید یا هر فایل صوتی از گوشی انتخاب کنید تا کاملاً آفلاین به متن فارسی دقیق تبدیل شود.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                GradientActionButton(
-                    text = "ضبط زنده",
-                    icon = Icons.Outlined.Mic,
-                    onClick = onOpenRecord,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(extended.surfaceElevated)
-                        .border(1.dp, extended.cardBorder, RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenFile)
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.AudioFile,
-                            contentDescription = null,
-                            tint = BrandCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "فایل صوتی",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            if (!isAsrReady) {
-                Text(
-                    text = "نکته: برای شروع تبدیل صدا به متن، ابتدا مدل فارسی را از بخش بالا یا صفحه «مدل‌ها» دانلود کنید.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = extended.textMuted
-                )
-            }
-        }
+        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(23.dp))
     }
 }
 
 @Composable
-private fun OfflineChatHeroCard(
-    isChatReady: Boolean,
-    onOpenChat: () -> Unit
-) {
-    ModernCard(
-        highlightBorder = isChatReady,
-        onClick = onOpenChat,
-        contentPadding = PaddingValues(20.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    BrandViolet.copy(alpha = 0.24f),
-                                    BrandCyan.copy(alpha = 0.22f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Forum,
-                        contentDescription = null,
-                        tint = BrandViolet,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "چت آفلاین",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        StatusPill(
-                            text = if (isChatReady) "آماده اجرا" else "جدید • Qwen3.5",
-                            containerColor = if (isChatReady) StatusSuccess.copy(alpha = 0.16f) else BrandViolet.copy(alpha = 0.18f),
-                            contentColor = if (isChatReady) StatusSuccess else BrandViolet
-                        )
-                    }
-                    Text(
-                        text = "مدل فارسی Qwen3.5-2B • موتور بومی llama.cpp",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Text(
-                text = "گفتگوی هوشمند فارسی، خلاصه‌سازی و ویرایش متن کاملاً روی گوشی شما — با ورودی صوتی آفلاین و سازگار با گوشی‌های ۴ تا ۶ گیگابایت رم.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            GradientActionButton(
-                text = if (isChatReady) "شروع چت آفلاین" else "راه‌اندازی و شروع چت",
-                icon = Icons.Outlined.AutoAwesome,
-                onClick = onOpenChat,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
+private fun ReadinessBadge(ready: Boolean, readyText: String, notReadyText: String) {
+    StatusPill(
+        text = if (ready) readyText else notReadyText,
+        containerColor = if (ready) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.16f),
+        contentColor = if (ready) StatusSuccess else StatusWarning
+    )
 }
 
 @Composable
-private fun ComingSoonFeatureCard(
+private fun HomeCapabilityTile(
     title: String,
-    description: String,
+    subtitle: String,
     icon: ImageVector,
-    accentColor: Color
+    accent: Color,
+    ready: Boolean,
+    readyLabel: String,
+    notReadyLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     ModernCard(
-        contentPadding = PaddingValues(18.dp)
+        modifier = modifier,
+        onClick = onClick,
+        contentPadding = PaddingValues(15.dp)
     ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                FeatureIconBadge(icon, accent)
+                ReadinessBadge(ready, readyLabel, notReadyLabel)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeWideCapabilityCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    ready: Boolean,
+    readyLabel: String,
+    notReadyLabel: String,
+    onClick: () -> Unit
+) {
+    ModernCard(onClick = onClick, contentPadding = PaddingValues(16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            FeatureIconBadge(icon, accent)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    ComingSoonPill()
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    ReadinessBadge(ready, readyLabel, notReadyLabel)
                 }
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

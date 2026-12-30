@@ -53,4 +53,22 @@ object JalaliCalendar {
         val time = String.format(Locale.US, "%02d:%02d", hour, minute)
         return PersianFormat.digitsOnly("${jalali.day} $monthName ${jalali.year} • $time")
     }
+
+    fun formatDateOnly(epochMillis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
+        val jalali = fromGregorian(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        val monthName = MONTH_NAMES[(jalali.month - 1).coerceIn(0, 11)]
+        return PersianFormat.digitsOnly("${jalali.day} $monthName ${jalali.year}")
+    }
+
+    fun isSameLocalDay(firstMillis: Long, secondMillis: Long): Boolean {
+        val c1 = Calendar.getInstance().apply { timeInMillis = firstMillis }
+        val c2 = Calendar.getInstance().apply { timeInMillis = secondMillis }
+        return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+            c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+    }
 }

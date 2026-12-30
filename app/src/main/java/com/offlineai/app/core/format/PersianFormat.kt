@@ -60,6 +60,21 @@ object PersianFormat {
         }
     }
 
+    fun speed(bytesPerSecond: Long): String {
+        val safe = max(0L, bytesPerSecond)
+        return when {
+            safe < 1024L -> "${digitsOnly(safe.toString())} بایت/ثانیه"
+            safe < 1024L * 1024L -> {
+                val kb = safe / 1024.0
+                "${toPersianDigits(String.format(Locale.US, "%.0f", kb))} کیلوبایت/ثانیه"
+            }
+            else -> {
+                val mb = safe / (1024.0 * 1024.0)
+                "${toPersianDigits(String.format(Locale.US, "%.1f", mb))} مگابایت/ثانیه"
+            }
+        }
+    }
+
     fun durationSeconds(totalSeconds: Float): String {
         val sec = max(0, totalSeconds.roundToInt())
         val hours = sec / 3600

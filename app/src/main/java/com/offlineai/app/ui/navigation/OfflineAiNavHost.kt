@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -30,16 +31,27 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.offlineai.app.AppContainer
+import com.offlineai.app.ui.screens.about.AboutScreen
+import com.offlineai.app.ui.screens.agent.AgentScreen
+import com.offlineai.app.ui.screens.chat.ChatMode
 import com.offlineai.app.ui.screens.chat.ChatScreen
 import com.offlineai.app.ui.screens.file.FileScreen
 import com.offlineai.app.ui.screens.history.HistoryScreen
 import com.offlineai.app.ui.screens.home.HomeScreen
 import com.offlineai.app.ui.screens.models.ModelsScreen
+import com.offlineai.app.ui.screens.note.SmartNoteScreen
+import com.offlineai.app.ui.screens.ocr.OcrScreen
 import com.offlineai.app.ui.screens.record.RecordScreen
 import com.offlineai.app.ui.screens.result.ResultScreen
+import com.offlineai.app.ui.screens.search.SemanticSearchScreen
 import com.offlineai.app.ui.screens.settings.SettingsScreen
-import com.offlineai.app.ui.theme.BrandCyan
+import com.offlineai.app.ui.screens.subtitle.SubtitleScreen
+import com.offlineai.app.ui.screens.texttools.TextToolsScreen
+import com.offlineai.app.ui.screens.token.TokenSetupScreen
+import com.offlineai.app.ui.screens.translate.TranslateScreen
+import com.offlineai.app.ui.screens.tts.TtsScreen
 import com.offlineai.app.ui.theme.LocalExtendedColors
+import com.offlineai.app.widget.ShardyWidgetHelper
 import kotlinx.coroutines.launch
 
 @Composable
@@ -53,7 +65,18 @@ fun OfflineAiRoot(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = MainBottomTabs.any { it.route == currentRoute }
+    val showBottomBar = MainBottomTabs.any { it.routePattern == currentRoute }
+
+    // Handle Home Screen Widget deep-link launches
+    val pendingDeepLink by container.pendingDeepLinkRoute.collectAsState()
+    LaunchedEffect(pendingDeepLink) {
+        val target = pendingDeepLink ?: return@LaunchedEffect
+        container.pendingDeepLinkRoute.value = null
+        when (target) {
+            ShardyWidgetHelper.ROUTE_QUICK_NOTE -> navController.navigate(NavRoutes.SMART_NOTE)
+            ShardyWidgetHelper.ROUTE_QUICK_CHAT -> navController.navigate(NavRoutes.chat())
+        }
+    }
 
     val showMessage: (String) -> Unit = { msg ->
         scope.launch {
@@ -72,6 +95,23 @@ fun OfflineAiRoot(
         }
     }
 
+    val sendTextToChat: (String) -> Unit = { text ->
+        container.pendingChatDraft.value = text
+        navController.navigate(NavRoutes.chat())
+    }
+    val sendTextToTranslate: (String) -> Unit = { text ->
+        container.pendingTranslateDraft.value = text
+        navController.navigate(NavRoutes.TRANSLATE)
+    }
+    val sendTextToSummary: (String) -> Unit = { text ->
+        container.pendingTextToolsDraft.value = text
+        navController.navigate(NavRoutes.TEXT_TOOLS)
+    }
+    val sendTextToAgent: (String) -> Unit = { text ->
+        container.pendingAgentTextDraft.value = text
+        navigateToTab(NavRoutes.AGENT)
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -83,26 +123,16 @@ fun OfflineAiRoot(
                     tonalElevation = 4.dp
                 ) {
                     MainBottomTabs.forEach { tab ->
-                        val selected = currentRoute == tab.route
+                        val selected = currentRoute == tab.routePattern
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { navigateToTab(tab.route) },
-                            icon = {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.labelFa
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = tab.labelFa,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
+                            onClick = { navigateToTab(tab.navigateRoute) },
+                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.labelFa) },
+                            label = { Text(text = tab.labelFa, style = MaterialTheme.typography.labelSmall) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = BrandCyan,
-                                selectedTextColor = BrandCyan,
-                                indicatorColor = BrandCyan.copy(alpha = 0.14f),
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                 unselectedIconColor = LocalExtendedColors.current.textMuted,
                                 unselectedTextColor = LocalExtendedColors.current.textMuted
                             )
@@ -119,34 +149,126 @@ fun OfflineAiRoot(
                 .fillMaxSize()
                 .padding(innerPadding),
             enterTransition = {
-                fadeIn(animationSpec = tween(220)) + slideIntoContainer(
+                fadeIn(animationSpec = tween(210)) + slideIntoContainer(
                     towards = AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(240),
-                    initialOffset = { it / 10 }
+                    animationSpec = tween(230),
+                    initialOffset = { it / 12 }
                 )
             },
-            exitTransition = {
-                fadeOut(animationSpec = tween(180))
-            },
+            exitTransition = { fadeOut(animationSpec = tween(170)) },
             popEnterTransition = {
-                fadeIn(animationSpec = tween(220)) + slideIntoContainer(
+                fadeIn(animationSpec = tween(210)) + slideIntoContainer(
                     towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(240),
-                    initialOffset = { it / 10 }
+                    animationSpec = tween(230),
+                    initialOffset = { it / 12 }
                 )
             },
-            popExitTransition = {
-                fadeOut(animationSpec = tween(180))
-            }
+            popExitTransition = { fadeOut(animationSpec = tween(170)) }
         ) {
             composable(NavRoutes.HOME) {
                 HomeScreen(
                     modelManager = container.modelManager,
-                    connectivityObserver = container.connectivityObserver,
+                    tokenStore = container.secureTokenStore,
                     onOpenRecord = { navController.navigate(NavRoutes.RECORD) },
                     onOpenFile = { navController.navigate(NavRoutes.FILE) },
-                    onOpenChat = { navController.navigate(NavRoutes.chat()) },
-                    onOpenModels = { navigateToTab(NavRoutes.MODELS) }
+                    onOpenChatOffline = { navController.navigate(NavRoutes.chat(mode = "OFFLINE")) },
+                    onOpenChatOnline = { navController.navigate(NavRoutes.chat(mode = "ONLINE")) },
+                    onOpenAgent = { navigateToTab(NavRoutes.AGENT) },
+                    onOpenTranslate = { navController.navigate(NavRoutes.TRANSLATE) },
+                    onOpenSmartNote = { navController.navigate(NavRoutes.SMART_NOTE) },
+                    onOpenSubtitle = { navController.navigate(NavRoutes.SUBTITLE) },
+                    onOpenOcr = { navController.navigate(NavRoutes.OCR) },
+                    onOpenTextTools = { navController.navigate(NavRoutes.TEXT_TOOLS) },
+                    onOpenTts = { navController.navigate(NavRoutes.TTS) },
+                    onOpenSemanticSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(
+                route = NavRoutes.CHAT,
+                arguments = listOf(
+                    navArgument("sessionId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                    navArgument("mode") {
+                        type = NavType.StringType
+                        defaultValue = "OFFLINE"
+                    }
+                )
+            ) { entry ->
+                val sessionId = entry.arguments?.getLong("sessionId")?.takeIf { it > 0L }
+                val modeArg = entry.arguments?.getString("mode")
+                val initialMode = if (sessionId != null) null else ChatMode.fromDb(modeArg)
+                val pendingDraft by container.pendingChatDraft.collectAsState()
+                ChatScreen(
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
+                    preferencesRepository = container.preferencesRepository,
+                    tokenStore = container.secureTokenStore,
+                    onlineClient = container.shardyOnlineClient,
+                    llamaEngine = container.llamaEngine,
+                    tinyAsrEngine = container.tinyAsrEngine,
+                    audioRecorder = container.audioRecorder,
+                    chatRepository = container.chatRepository,
+                    ttsSpeaker = container.ttsSpeaker,
+                    initialSessionId = sessionId,
+                    initialMode = initialMode,
+                    initialDraftText = pendingDraft,
+                    onDraftConsumed = { container.pendingChatDraft.value = null },
+                    outputFontSizeSp = outputFontSizeSp,
+                    showBackButton = false,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.AGENT) {
+                val pendingAgentDraft by container.pendingAgentTextDraft.collectAsState()
+                AgentScreen(
+                    modelManager = container.modelManager,
+                    llamaEngine = container.llamaEngine,
+                    tinyAsrEngine = container.tinyAsrEngine,
+                    audioRecorder = container.audioRecorder,
+                    historyRepository = container.historyRepository,
+                    chatRepository = container.chatRepository,
+                    initialAgentTextDraft = pendingAgentDraft,
+                    onDraftConsumed = { container.pendingAgentTextDraft.value = null },
+                    outputFontSizeSp = outputFontSizeSp,
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onSendToChat = sendTextToChat,
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.HISTORY) {
+                HistoryScreen(
+                    historyRepository = container.historyRepository,
+                    chatRepository = container.chatRepository,
+                    onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
+                    onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId = sessionId)) },
+                    onOpenSemanticSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.SETTINGS) {
+                SettingsScreen(
+                    preferencesRepository = container.preferencesRepository,
+                    historyRepository = container.historyRepository,
+                    chatRepository = container.chatRepository,
+                    embeddingCacheDao = container.embeddingCacheDao,
+                    modelManager = container.modelManager,
+                    tokenStore = container.secureTokenStore,
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenTokenSetup = { navController.navigate(NavRoutes.TOKEN_SETUP) },
+                    onOpenAbout = { navController.navigate(NavRoutes.ABOUT) },
+                    onShowMessage = showMessage
                 )
             }
 
@@ -159,7 +281,7 @@ fun OfflineAiRoot(
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
-                    onOpenModels = { navigateToTab(NavRoutes.MODELS) },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onOpenResult = { id ->
                         navController.navigate(NavRoutes.result(id)) {
                             popUpTo(NavRoutes.RECORD) { inclusive = true }
@@ -176,38 +298,136 @@ fun OfflineAiRoot(
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
-                    onOpenModels = { navigateToTab(NavRoutes.MODELS) },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
                     onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) }
                 )
             }
 
-            composable(
-                route = NavRoutes.CHAT,
-                arguments = listOf(
-                    navArgument("sessionId") {
-                        type = NavType.LongType
-                        defaultValue = -1L
-                    }
-                )
-            ) { entry ->
-                val sessionId = entry.arguments?.getLong("sessionId")?.takeIf { it > 0L }
-                val pendingDraft by container.pendingChatDraft.collectAsState()
-                ChatScreen(
+            composable(NavRoutes.TRANSLATE) {
+                val pendingTranslate by container.pendingTranslateDraft.collectAsState()
+                TranslateScreen(
                     modelManager = container.modelManager,
-                    connectivityObserver = container.connectivityObserver,
                     llamaEngine = container.llamaEngine,
                     tinyAsrEngine = container.tinyAsrEngine,
                     audioRecorder = container.audioRecorder,
-                    chatRepository = container.chatRepository,
                     ttsSpeaker = container.ttsSpeaker,
-                    initialSessionId = sessionId,
-                    initialDraftText = pendingDraft,
-                    onDraftConsumed = { container.pendingChatDraft.value = null },
+                    historyRepository = container.historyRepository,
+                    initialDraftText = pendingTranslate,
+                    onDraftConsumed = { container.pendingTranslateDraft.value = null },
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
-                    onOpenModels = { navigateToTab(NavRoutes.MODELS) },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenOcrForTranslate = { navController.navigate(NavRoutes.OCR) },
+                    onSendToChat = sendTextToChat,
                     onShowMessage = showMessage
                 )
+            }
+
+            composable(NavRoutes.TEXT_TOOLS) {
+                val pendingText by container.pendingTextToolsDraft.collectAsState()
+                TextToolsScreen(
+                    modelManager = container.modelManager,
+                    llamaEngine = container.llamaEngine,
+                    historyRepository = container.historyRepository,
+                    initialDraftText = pendingText,
+                    onDraftConsumed = { container.pendingTextToolsDraft.value = null },
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onSendToChat = sendTextToChat,
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.SUBTITLE) {
+                SubtitleScreen(
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
+                    tinyAsrEngine = container.tinyAsrEngine,
+                    historyRepository = container.historyRepository,
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onSendToChat = sendTextToChat,
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.SMART_NOTE) {
+                SmartNoteScreen(
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
+                    tinyAsrEngine = container.tinyAsrEngine,
+                    llamaEngine = container.llamaEngine,
+                    audioRecorder = container.audioRecorder,
+                    historyRepository = container.historyRepository,
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onSendToChat = sendTextToChat,
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.OCR) {
+                OcrScreen(
+                    modelManager = container.modelManager,
+                    ocrEngine = container.offlineOcrEngine,
+                    historyRepository = container.historyRepository,
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onSendToChat = sendTextToChat,
+                    onSendToTranslate = sendTextToTranslate,
+                    onSendToSummary = sendTextToSummary,
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.TTS) {
+                val pendingTts by container.pendingTtsText.collectAsState()
+                TtsScreen(
+                    ttsSpeaker = container.ttsSpeaker,
+                    preferencesRepository = container.preferencesRepository,
+                    initialText = pendingTts,
+                    onTextConsumed = { container.pendingTtsText.value = null },
+                    outputFontSizeSp = outputFontSizeSp,
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.SEMANTIC_SEARCH) {
+                SemanticSearchScreen(
+                    modelManager = container.modelManager,
+                    searchEngine = container.semanticSearchEngine,
+                    onBack = { navController.popBackStack() },
+                    onOpenModels = { navController.navigate(NavRoutes.MODELS) },
+                    onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
+                    onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId = sessionId)) }
+                )
+            }
+
+            composable(NavRoutes.MODELS) {
+                ModelsScreen(
+                    modelManager = container.modelManager,
+                    connectivityObserver = container.connectivityObserver,
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.TOKEN_SETUP) {
+                TokenSetupScreen(
+                    tokenStore = container.secureTokenStore,
+                    onlineClient = container.shardyOnlineClient,
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = showMessage
+                )
+            }
+
+            composable(NavRoutes.ABOUT) {
+                AboutScreen(onBack = { navController.popBackStack() })
             }
 
             composable(
@@ -220,36 +440,10 @@ fun OfflineAiRoot(
                     historyRepository = container.historyRepository,
                     outputFontSizeSp = outputFontSizeSp,
                     onBack = { navController.popBackStack() },
-                    onSendToChat = { text ->
-                        container.pendingChatDraft.value = text
-                        navController.navigate(NavRoutes.chat())
-                    },
-                    onShowMessage = showMessage
-                )
-            }
-
-            composable(NavRoutes.HISTORY) {
-                HistoryScreen(
-                    historyRepository = container.historyRepository,
-                    chatRepository = container.chatRepository,
-                    onOpenResult = { id -> navController.navigate(NavRoutes.result(id)) },
-                    onOpenChatSession = { sessionId -> navController.navigate(NavRoutes.chat(sessionId)) },
-                    onShowMessage = showMessage
-                )
-            }
-
-            composable(NavRoutes.MODELS) {
-                ModelsScreen(
-                    modelManager = container.modelManager,
-                    connectivityObserver = container.connectivityObserver
-                )
-            }
-
-            composable(NavRoutes.SETTINGS) {
-                SettingsScreen(
-                    preferencesRepository = container.preferencesRepository,
-                    historyRepository = container.historyRepository,
-                    chatRepository = container.chatRepository,
+                    onSendToChat = sendTextToChat,
+                    onSendToTranslate = sendTextToTranslate,
+                    onSendToSummary = sendTextToSummary,
+                    onSendToAgent = sendTextToAgent,
                     onShowMessage = showMessage
                 )
             }

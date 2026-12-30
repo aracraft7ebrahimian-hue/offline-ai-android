@@ -16,11 +16,11 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 
 /**
- * Resumable HTTP downloader with explicit redirect handling (required for Hugging Face CDN)
- * and streaming GZIP extraction directly to internal app storage.
- *
- * Partial downloads are kept in `<finalFileName>.part` so interrupted downloads resume from
- * the exact byte offset rather than starting over.
+ * Resumable HTTP downloader supporting:
+ * - Cross-host redirects (Hugging Face & GitHub raw CDN) preserving Range headers
+ * - Byte-exact resume via `.part` files
+ * - Real-time speed measurement (bytes/sec)
+ * - Streaming GZIP extraction & file integrity checks
  */
 class ResumableDownloader {
 
@@ -29,28 +29,31 @@ class ResumableDownloader {
         private const val READ_TIMEOUT_MS = 30_000
         private const val BUFFER_SIZE = 64 * 1024
         private const val MAX_REDIRECTS = 10
-        private const val USER_AGENT = "OfflineAI-Android/1.0"
+        private const val USER_AGENT = "Shardy-Android/3.0"
     }
 
     suspend fun downloadAndPrepare(
         artifact: ModelArtifact,
         moduleDir: File,
-        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+        onProgress: (downloadedBytes: Long, totalBytes: Long, bytesPerSecond: Long) -> Unit,
         onExtracting: () -> Unit
     ): File = withContext(Dispatchers.IO) {
-        if (!moduleDir.exists() && !moduleDir.mkdirs()) {
+        val targetDir = artifact.resolveDir(moduleDir)
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
             throw IOException("امکان ایجاد پوشه ذخیره مدل وجود ندارد.")
         }
 
-        val finalFile = File(moduleDir, artifact.finalFileName)
-        if (finalFile.exists() && finalFile.length() > 1024L) {
+        val finalFile = artifact.resolveFinalFile(moduleDir)
+        val minExpected = if (artifact.expectedUncompressedBytes > 10_000_000L) {
+            (artifact.expectedUncompressedBytes * 95L) / 100L
+        } else 1024L
+        if (finalFile.exists() && finalFile.length() >= minExpected) {
             return@withContext finalFile
         }
 
-        val partFile = File(moduleDir, "${artifact.finalFileName}.part")
+        val partFile = artifact.resolvePartFile(moduleDir)
         var existingBytes = if (partFile.exists()) partFile.length() else 0L
 
-        // If the previous download already finished completely before interruption during extraction
         val alreadyComplete =
             artifact.expectedCompressedBytes > 0L && existingBytes == artifact.expectedCompressedBytes
 
@@ -78,30 +81,32 @@ class ResumableDownloader {
                             ?: artifact.expectedCompressedBytes
                     }
                     416 -> {
-                        // Range Not Satisfiable — check if file was already complete, else restart cleanly
                         if (existingBytes >= artifact.expectedCompressedBytes && existingBytes > 0L) {
                             totalBytes = existingBytes
                             appendMode = true
                         } else {
                             partFile.delete()
-                            throw IOException("فایل نیمه‌کاره معتبر نبود؛ لطفاً دوباره تلاش کنید.")
+                            throw IOException("فایل نیمه‌کاره معتبر نبود؛ لطفاً دوباره دانلود را بزنید.")
                         }
                     }
                     else -> {
-                        throw IOException("سرور پاسخ نامعتبر داد (کد $responseCode).")
+                        throw IOException("سرور دانلود پاسخ نامعتبر داد (کد $responseCode).")
                     }
                 }
 
                 if (responseCode != 416) {
                     var downloaded = existingBytes
-                    onProgress(downloaded, totalBytes)
+                    var windowStartBytes = downloaded
+                    var windowStartTime = System.currentTimeMillis()
+                    var currentSpeed = 0L
+                    onProgress(downloaded, totalBytes, 0L)
 
                     connection.inputStream.use { rawIn ->
                         BufferedInputStream(rawIn, BUFFER_SIZE).use { input ->
                             FileOutputStream(partFile, appendMode).use { fos ->
                                 BufferedOutputStream(fos, BUFFER_SIZE).use { output ->
                                     val buffer = ByteArray(BUFFER_SIZE)
-                                    var lastEmitTime = 0L
+                                    var lastEmitTime = windowStartTime
                                     while (true) {
                                         currentCoroutineContext().ensureActive()
                                         val read = input.read(buffer)
@@ -109,8 +114,15 @@ class ResumableDownloader {
                                         output.write(buffer, 0, read)
                                         downloaded += read
                                         val now = System.currentTimeMillis()
-                                        if (now - lastEmitTime >= 120L || downloaded >= totalBytes) {
-                                            onProgress(downloaded, totalBytes)
+                                        val elapsedWindow = now - windowStartTime
+                                        if (elapsedWindow >= 600L) {
+                                            val deltaBytes = (downloaded - windowStartBytes).coerceAtLeast(0L)
+                                            currentSpeed = (deltaBytes * 1000L) / elapsedWindow.coerceAtLeast(1L)
+                                            windowStartBytes = downloaded
+                                            windowStartTime = now
+                                        }
+                                        if (now - lastEmitTime >= 160L || downloaded >= totalBytes) {
+                                            onProgress(downloaded, totalBytes, currentSpeed)
                                             lastEmitTime = now
                                         }
                                     }
@@ -119,21 +131,19 @@ class ResumableDownloader {
                             }
                         }
                     }
-                    onProgress(downloaded, totalBytes)
+                    onProgress(downloaded, totalBytes, currentSpeed)
                 }
             } catch (e: CancellationException) {
-                // Keep .part file intact so the user can resume seamlessly!
                 throw e
             } finally {
                 connection.disconnect()
             }
         }
 
-        // Extraction / finalization phase
         onExtracting()
         currentCoroutineContext().ensureActive()
 
-        val tempFile = File(moduleDir, "${artifact.finalFileName}.tmp")
+        val tempFile = File(targetDir, "${artifact.finalFileName}.tmp")
         if (tempFile.exists()) tempFile.delete()
 
         if (artifact.isGzipped) {
@@ -161,19 +171,33 @@ class ResumableDownloader {
                 throw e
             } catch (e: Exception) {
                 tempFile.delete()
-                // Corrupted compressed file — delete .part so retry gets a clean file
                 partFile.delete()
                 throw IOException("فایل دانلودشده سالم نبود و استخراج نشد. لطفاً دوباره دانلود کنید.", e)
             }
         } else {
             val minValid = if (artifact.expectedUncompressedBytes > 10_000_000L) {
                 (artifact.expectedUncompressedBytes * 98L) / 100L
-            } else 1024L
+            } else {
+                (artifact.expectedUncompressedBytes * 80L) / 100L
+            }.coerceAtLeast(1024L)
             if (!partFile.exists() || partFile.length() < minValid) {
-                throw IOException("دانلود فایل مدل کامل نشده است. می‌توانید ادامه دانلود را از همین نقطه بزنید.")
+                throw IOException("دانلود فایل کامل نشده است. می‌توانید ادامه دانلود را از همین نقطه بزنید.")
             }
             if (!partFile.renameTo(tempFile)) {
                 partFile.copyTo(tempFile, overwrite = true)
+            }
+        }
+
+        // Verify optional magic header (e.g. GGUF) before committing
+        val magic = artifact.expectedMagicAscii
+        if (!magic.isNullOrEmpty()) {
+            val header = ByteArray(magic.length)
+            FileInputStream(tempFile).use { fis ->
+                if (fis.read(header) != magic.length || String(header, Charsets.US_ASCII) != magic) {
+                    tempFile.delete()
+                    partFile.delete()
+                    throw IOException("بررسی سلامت فایل مدل ناموفق بود. لطفاً دوباره دانلود کنید.")
+                }
             }
         }
 

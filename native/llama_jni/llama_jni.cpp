@@ -6,6 +6,7 @@
 #include <android/log.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -443,6 +444,162 @@ Java_com_offlineai_app_engine_chat_LlamaNative_nativeFree(
         delete session;
         LOGI("Freed llama.cpp session & model memory");
     }
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_offlineai_app_engine_chat_LlamaNative_nativeLoadEmbeddingModel(
+    JNIEnv * env,
+    jclass clazz,
+    jstring modelPath,
+    jint nThreads
+) {
+    (void)clazz;
+    if (modelPath == nullptr) {
+        throw_illegal_state(env, "مسیر فایل مدل جستجوی معنایی نامعتبر است.");
+        return 0;
+    }
+
+    const char * path_c = env->GetStringUTFChars(modelPath, nullptr);
+    if (path_c == nullptr) {
+        throw_illegal_state(env, "خطا در خواندن مسیر مدل جستجوی معنایی.");
+        return 0;
+    }
+    std::string path(path_c);
+    env->ReleaseStringUTFChars(modelPath, path_c);
+
+    bool expected = false;
+    if (g_backend_initialized.compare_exchange_strong(expected, true)) {
+        llama_backend_init();
+    }
+
+    auto * session = new (std::nothrow) LlamaSession();
+    if (session == nullptr) {
+        throw_illegal_state(env, "حافظه رم برای بارگذاری موتور جستجوی معنایی کافی نیست.");
+        return 0;
+    }
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = 0;
+    mparams.check_tensors = false;
+
+    session->model = llama_model_load_from_file(path.c_str(), mparams);
+    if (session->model == nullptr) {
+        delete session;
+        throw_illegal_state(env, "MODEL_LOAD_FAILED");
+        return 0;
+    }
+
+    const int32_t safe_threads = nThreads >= 1 ? nThreads : 2;
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = 512;
+    cparams.n_batch = 512;
+    cparams.n_ubatch = 512;
+    cparams.n_threads = safe_threads;
+    cparams.n_threads_batch = safe_threads;
+    cparams.embeddings = true;
+    cparams.pooling_type = LLAMA_POOLING_TYPE_MEAN;
+    cparams.no_perf = true;
+
+    session->ctx = llama_init_from_model(session->model, cparams);
+    if (session->ctx == nullptr) {
+        llama_model_free(session->model);
+        delete session;
+        throw_illegal_state(env, "CTX_ALLOC_FAILED");
+        return 0;
+    }
+
+    session->n_ctx = 512;
+    session->n_batch = 512;
+    return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_offlineai_app_engine_chat_LlamaNative_nativeComputeEmbedding(
+    JNIEnv * env,
+    jclass clazz,
+    jlong handle,
+    jbyteArray textUtf8
+) {
+    (void)clazz;
+    auto * session = reinterpret_cast<LlamaSession *>(handle);
+    if (session == nullptr || session->ctx == nullptr || session->model == nullptr || textUtf8 == nullptr) {
+        return nullptr;
+    }
+
+    jsize textLen = env->GetArrayLength(textUtf8);
+    if (textLen <= 0) return nullptr;
+
+    std::string text(static_cast<size_t>(textLen), '\0');
+    env->GetByteArrayRegion(textUtf8, 0, textLen, reinterpret_cast<jbyte *>(&text[0]));
+
+    const llama_vocab * vocab = llama_model_get_vocab(session->model);
+    if (vocab == nullptr) return nullptr;
+
+    int32_t n_est = -llama_tokenize(
+        vocab, text.c_str(), static_cast<int32_t>(text.size()),
+        nullptr, 0, true, false
+    );
+    if (n_est <= 0) return nullptr;
+
+    std::vector<llama_token> tokens(static_cast<size_t>(n_est));
+    int32_t n_tok = llama_tokenize(
+        vocab, text.c_str(), static_cast<int32_t>(text.size()),
+        tokens.data(), static_cast<int32_t>(tokens.size()),
+        true, false
+    );
+    if (n_tok <= 0) return nullptr;
+    if (n_tok > session->n_ctx) n_tok = session->n_ctx;
+    tokens.resize(static_cast<size_t>(n_tok));
+
+    llama_memory_clear(llama_get_memory(session->ctx), true);
+    llama_batch batch = llama_batch_get_one(tokens.data(), n_tok);
+
+    int32_t rc = llama_model_has_encoder(session->model)
+        ? llama_encode(session->ctx, batch)
+        : llama_decode(session->ctx, batch);
+    if (rc != 0) {
+        LOGE("Embedding compute failed: rc=%d", rc);
+        return nullptr;
+    }
+
+    const int32_t n_embd = llama_model_n_embd(session->model);
+    if (n_embd <= 0) return nullptr;
+
+    const float * emb = llama_get_embeddings_seq(session->ctx, 0);
+    if (emb == nullptr) {
+        emb = llama_get_embeddings_ith(session->ctx, -1);
+    }
+    if (emb == nullptr) {
+        emb = llama_get_embeddings(session->ctx);
+    }
+    if (emb == nullptr) return nullptr;
+
+    // L2-normalize so cosine similarity reduces to dot product
+    std::vector<float> norm(static_cast<size_t>(n_embd));
+    double sum_sq = 0.0;
+    for (int32_t i = 0; i < n_embd; ++i) {
+        double v = static_cast<double>(emb[i]);
+        sum_sq += v * v;
+    }
+    const float inv_norm = sum_sq > 1e-12 ? static_cast<float>(1.0 / std::sqrt(sum_sq)) : 1.0f;
+    for (int32_t i = 0; i < n_embd; ++i) {
+        norm[static_cast<size_t>(i)] = emb[i] * inv_norm;
+    }
+
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(n_embd));
+    if (out != nullptr) {
+        env->SetFloatArrayRegion(out, 0, static_cast<jsize>(n_embd), norm.data());
+    }
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_offlineai_app_engine_chat_LlamaNative_nativeFreeEmbedding(
+    JNIEnv * env,
+    jclass clazz,
+    jlong handle
+) {
+    Java_com_offlineai_app_engine_chat_LlamaNative_nativeFree(env, clazz, handle);
 }
 
 } // extern "C"

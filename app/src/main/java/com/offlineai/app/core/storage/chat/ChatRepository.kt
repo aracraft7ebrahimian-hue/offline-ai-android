@@ -4,10 +4,17 @@ import kotlinx.coroutines.flow.Flow
 
 class ChatRepository(private val dao: ChatDao) {
 
-    fun observeSessions(query: String = ""): Flow<List<ChatSessionEntity>> {
+    fun observeSessions(query: String = "", mode: String? = null): Flow<List<ChatSessionEntity>> {
         val trimmed = query.trim()
-        return if (trimmed.isEmpty()) dao.observeAllSessions() else dao.searchSessions(trimmed)
+        return when {
+            mode != null && trimmed.isEmpty() -> dao.observeSessionsByMode(mode)
+            mode != null -> dao.searchSessionsByMode(mode, trimmed)
+            trimmed.isEmpty() -> dao.observeAllSessions()
+            else -> dao.searchSessions(trimmed)
+        }
     }
+
+    suspend fun getAllSessionsOnce(): List<ChatSessionEntity> = dao.getAllSessionsOnce()
 
     fun observeMessages(sessionId: Long): Flow<List<ChatMessageEntity>> =
         dao.observeMessages(sessionId)
@@ -18,14 +25,18 @@ class ChatRepository(private val dao: ChatDao) {
     suspend fun getSessionById(sessionId: Long): ChatSessionEntity? =
         dao.getSessionById(sessionId)
 
-    suspend fun createSessionFromFirstMessage(firstMessageText: String): Long {
+    suspend fun createSessionFromFirstMessage(
+        firstMessageText: String,
+        mode: String = "OFFLINE"
+    ): Long {
         val now = System.currentTimeMillis()
         val title = buildAutoTitle(firstMessageText)
         return dao.insertSession(
             ChatSessionEntity(
                 title = title,
                 createdAtMillis = now,
-                updatedAtMillis = now
+                updatedAtMillis = now,
+                mode = mode
             )
         )
     }
@@ -78,6 +89,8 @@ class ChatRepository(private val dao: ChatDao) {
     }
 
     suspend fun deleteSession(sessionId: Long) = dao.deleteSessionById(sessionId)
+
+    suspend fun deleteSessionsByMode(mode: String) = dao.deleteSessionsByMode(mode)
 
     suspend fun deleteAllSessions() = dao.deleteAllSessions()
 

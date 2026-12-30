@@ -12,9 +12,12 @@ interface TranscriptionDao {
     @Query("SELECT * FROM transcriptions ORDER BY createdAtMillis DESC")
     fun observeAll(): Flow<List<TranscriptionEntity>>
 
+    @Query("SELECT * FROM transcriptions ORDER BY createdAtMillis DESC")
+    suspend fun getAllOnce(): List<TranscriptionEntity>
+
     @Query(
         "SELECT * FROM transcriptions " +
-            "WHERE text LIKE '%' || :query || '%' OR title LIKE '%' || :query || '%' " +
+            "WHERE text LIKE '%' || :query || '%' OR title LIKE '%' || :query || '%' OR tagLabel LIKE '%' || :query || '%' OR summaryText LIKE '%' || :query || '%' " +
             "ORDER BY createdAtMillis DESC"
     )
     fun search(query: String): Flow<List<TranscriptionEntity>>

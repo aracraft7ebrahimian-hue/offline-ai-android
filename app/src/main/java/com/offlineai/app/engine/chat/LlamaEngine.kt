@@ -28,25 +28,53 @@ class InsufficientRamException(messageFa: String) : IllegalStateException(messag
 class IncompleteModelException(messageFa: String) : IllegalStateException(messageFa)
 
 /**
- * On-device LLM inference engine powered by official llama.cpp + Qwen3.5-2B (Q4_K_M).
+ * Shardy's on-device offline language engine (arm64-v8a).
  *
- * Key mobile memory & performance guarantees:
- * - Devices with >= 6 GB total RAM: 4096-token context.
- * - Devices with ~4 GB total RAM: 2048-token context, Q8_0 KV cache (halves KV RAM), smaller ubatch,
- *   and gentle low-RAM banner suggesting closing background apps.
- * - Threads are pinned to the device's big-core cluster rather than saturating little cores.
- * - Pre-flight available RAM check avoids abrupt Android OOM kills and shows a clear Persian message.
- * - Automatically unloaded when leaving the Chat screen so Voice ASR stays lightweight.
+ * Strictly manages RAM on 4–6 GB devices:
+ * - 6 GB+ RAM -> 4096-token context
+ * - 4 GB RAM -> 2048-token context, Q8_0 KV cache, automatic power-saving & gentle warning
+ * - Big-core CPU thread pinning
+ * - Explicit pre-flight RAM check with clear Persian messages instead of OOM crashes
+ * - Auto-unload when leaving chat/tools so Voice stays lightweight
  */
 class LlamaEngine(
     private val context: Context,
     private val modelManager: ModelManager
 ) : AiEngine {
 
-    override val engineId: String = "llama_qwen35_2b"
+    companion object {
+        /**
+         * Pure testable RAM-tier selector used both at runtime and in unit tests.
+         * Devices marketed as 6 GB report ~5.3–5.8 GiB usable RAM on Android.
+         */
+        fun selectMemoryProfile(
+            totalRamBytes: Long,
+            availRamBytes: Long,
+            systemLowMemory: Boolean
+        ): DeviceMemoryProfile {
+            val totalGb = totalRamBytes / (1024.0 * 1024.0 * 1024.0)
+            val availMb = availRamBytes / (1024L * 1024L)
+            val isHighRam = totalGb >= 5.3
+            val contextTokens = if (isHighRam) 4096 else 2048
+            val lowMemoryMode = !isHighRam
+            val isLowRamWarning = !isHighRam || availMb < 1700L
+            val hasEnoughRamToLoad = !systemLowMemory && availMb >= 850L
+
+            return DeviceMemoryProfile(
+                totalRamGb = totalGb,
+                availableRamMb = availMb,
+                contextTokens = contextTokens,
+                lowMemoryMode = lowMemoryMode,
+                isLowRamWarning = isLowRamWarning,
+                hasEnoughRamToLoad = hasEnoughRamToLoad
+            )
+        }
+    }
+
+    override val engineId: String = "shardy_offline_chat"
 
     private val nativeExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "LlamaWorker").apply {
+        Thread(runnable, "ShardyOfflineWorker").apply {
             priority = Thread.NORM_PRIORITY + 1
         }
     }
@@ -67,24 +95,10 @@ class LlamaEngine(
         if (am != null) {
             am.getMemoryInfo(info)
         }
-        val totalGb = info.totalMem / (1024.0 * 1024.0 * 1024.0)
-        val availMb = info.availMem / (1024L * 1024L)
-
-        // Android devices marketed as "6 GB" often report ~5.4-5.7 GiB usable RAM
-        val isHighRam = totalGb >= 5.3
-        val contextTokens = if (isHighRam) 4096 else 2048
-        val lowMemoryMode = !isHighRam
-        val isLowRamWarning = !isHighRam || availMb < 1700L
-        // Need at least ~850 MB available RAM (mmap pages weights from disk on demand)
-        val hasEnoughRamToLoad = !info.lowMemory && availMb >= 850L
-
-        return DeviceMemoryProfile(
-            totalRamGb = totalGb,
-            availableRamMb = availMb,
-            contextTokens = contextTokens,
-            lowMemoryMode = lowMemoryMode,
-            isLowRamWarning = isLowRamWarning,
-            hasEnoughRamToLoad = hasEnoughRamToLoad
+        return selectMemoryProfile(
+            totalRamBytes = info.totalMem,
+            availRamBytes = info.availMem,
+            systemLowMemory = info.lowMemory
         )
     }
 
@@ -95,7 +109,7 @@ class LlamaEngine(
 
         val modelFile = modelManager.offlineChatModelFile()
             ?: throw IncompleteModelException(
-                "فایل مدل چت آفلاین (Qwen3.5-2B) پیدا نشد یا ناقص است. لطفاً از بخش «مدل‌ها» آن را دانلود یا بررسی کنید."
+                "هسته چت آفلاین شاردی هنوز دانلود نشده یا فایل آن ناقص است. لطفاً از صفحه «مدل‌ها» آن را دریافت کنید."
             )
 
         val profile = inspectMemoryProfile()
@@ -123,10 +137,10 @@ class LlamaEngine(
         } catch (e: IllegalStateException) {
             when (e.message) {
                 "MODEL_LOAD_FAILED" -> throw IncompleteModelException(
-                    "فایل مدل چت ناقص یا آسیب‌دیده است. لطفاً از بخش «مدل‌ها» آن را حذف کرده و دوباره دانلود کنید."
+                    "فایل هسته آفلاین شاردی ناقص یا آسیب‌دیده است. لطفاً از صفحه «مدل‌ها» آن را حذف کرده و دوباره دانلود کنید."
                 )
                 "CTX_ALLOC_FAILED" -> throw InsufficientRamException(
-                    "حافظه رم برای ساخت فضای گفتگوی مدل کافی نبود. لطفاً برنامه‌های باز دیگر را ببندید و دوباره امتحان کنید."
+                    "حافظه رم برای بارگذاری شاردی آفلاین کافی نبود. لطفاً برنامه‌های باز دیگر را ببندید و دوباره امتحان کنید."
                 )
                 else -> throw e
             }
@@ -151,11 +165,10 @@ class LlamaEngine(
         ensureLoaded()
         val handle = sessionHandle
         if (handle == 0L) {
-            throw IllegalStateException("مدل چت در حافظه آماده نیست.")
+            throw IllegalStateException("هسته آفلاین شاردی در حافظه آماده نیست.")
         }
 
         val profile = loadedProfile ?: inspectMemoryProfile()
-        // Keep prompt well inside context window (~1.8-2.2 chars per token for Persian UTF-8)
         val charBudget = if (profile.contextTokens >= 4096) 5200 else 2400
         val maxGenTokens = if (profile.lowMemoryMode) 384 else 640
 
@@ -164,13 +177,62 @@ class LlamaEngine(
             maxCharsBudget = charBudget,
             continuationPrefix = continuationPrefix
         )
-        val promptBytes = prompt.toByteArray(Charsets.UTF_8)
+        runPromptRaw(handle, prompt, maxGenTokens, temperature = 0.65f, onTokenChunk = onTokenChunk)
+    }
 
+    /**
+     * Single-turn offline inference used by Translation, Text Summary/Edit, Smart Notes, and Offline Agents.
+     */
+    suspend fun runSinglePrompt(
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int = 512,
+        temperature: Float = 0.35f,
+        onTokenChunk: (String) -> Unit = {}
+    ): Pair<String, GenerationOutcome> = withContext(nativeDispatcher) {
+        ensureLoaded()
+        val handle = sessionHandle
+        if (handle == 0L) {
+            throw IllegalStateException("هسته آفلاین شاردی در حافظه آماده نیست.")
+        }
+        val profile = loadedProfile ?: inspectMemoryProfile()
+        val charBudget = if (profile.contextTokens >= 4096) 5200 else 2400
+        val safeUser = if (userPrompt.length > charBudget) userPrompt.take(charBudget) else userPrompt
+        val singleMsg = listOf(
+            ChatMessageEntity(id = 1L, sessionId = 0L, role = "user", content = safeUser)
+        )
+        val prompt = QwenPromptFormatter.buildPrompt(
+            messages = singleMsg,
+            systemPrompt = systemPrompt,
+            maxCharsBudget = charBudget + 400
+        )
+        val sb = StringBuilder()
+        val effectiveMax = if (profile.lowMemoryMode) minOf(maxTokens, 384) else maxTokens
+        val outcome = runPromptRaw(
+            handle = handle,
+            prompt = prompt,
+            maxTokens = effectiveMax,
+            temperature = temperature,
+            onTokenChunk = { piece ->
+                sb.append(piece)
+                onTokenChunk(piece)
+            }
+        )
+        sb.toString().trim() to outcome
+    }
+
+    private fun runPromptRaw(
+        handle: Long,
+        prompt: String,
+        maxTokens: Int,
+        temperature: Float,
+        onTokenChunk: (String) -> Unit
+    ): GenerationOutcome {
+        val promptBytes = prompt.toByteArray(Charsets.UTF_8)
         val callback = object : LlamaTokenCallback {
             override fun onToken(utf8Bytes: ByteArray): Boolean {
                 if (utf8Bytes.isNotEmpty()) {
-                    val piece = String(utf8Bytes, Charsets.UTF_8)
-                    onTokenChunk(piece)
+                    onTokenChunk(String(utf8Bytes, Charsets.UTF_8))
                 }
                 return true
             }
@@ -179,19 +241,19 @@ class LlamaEngine(
         val code = LlamaNative.nativeGenerate(
             handle = handle,
             promptUtf8 = promptBytes,
-            maxTokens = maxGenTokens,
-            temperature = 0.65f,
+            maxTokens = maxTokens,
+            temperature = temperature,
             topP = 0.9f,
             repeatPenalty = 1.12f,
             callback = callback
         )
 
-        when (code) {
+        return when (code) {
             0 -> GenerationOutcome.COMPLETED
             1 -> GenerationOutcome.STOPPED_BY_USER
             2 -> GenerationOutcome.MAX_TOKENS_REACHED
             else -> throw InsufficientRamException(
-                "پردازش پاسخ به دلیل محدودیت حافظه یا طول گفتگو متوقف شد. لطفاً گفتگوی جدیدی شروع کنید یا اپ‌های پس‌زمینه را ببندید."
+                "پردازش به دلیل محدودیت حافظه یا طول متن متوقف شد. لطفاً برنامه‌های پس‌زمینه را ببندید و دوباره تلاش کنید."
             )
         }
     }
@@ -206,7 +268,6 @@ class LlamaEngine(
         }
     }
 
-    /** Non-suspending teardown for DisposableEffect / ViewModel.onCleared when leaving Chat screen. */
     fun unloadAsync() {
         val current = sessionHandle
         if (current != 0L) {

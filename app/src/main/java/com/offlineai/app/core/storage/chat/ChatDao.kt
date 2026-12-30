@@ -12,13 +12,27 @@ interface ChatDao {
     @Query("SELECT * FROM chat_sessions ORDER BY updatedAtMillis DESC")
     fun observeAllSessions(): Flow<List<ChatSessionEntity>>
 
+    @Query("SELECT * FROM chat_sessions WHERE mode = :mode ORDER BY updatedAtMillis DESC")
+    fun observeSessionsByMode(mode: String): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_sessions ORDER BY updatedAtMillis DESC")
+    suspend fun getAllSessionsOnce(): List<ChatSessionEntity>
+
     @Query(
         "SELECT DISTINCT s.* FROM chat_sessions s " +
             "LEFT JOIN chat_messages m ON s.id = m.sessionId " +
-            "WHERE s.title LIKE '%' || :query || '%' OR m.content LIKE '%' || :query || '%' " +
+            "WHERE (s.title LIKE '%' || :query || '%' OR m.content LIKE '%' || :query || '%') " +
             "ORDER BY s.updatedAtMillis DESC"
     )
     fun searchSessions(query: String): Flow<List<ChatSessionEntity>>
+
+    @Query(
+        "SELECT DISTINCT s.* FROM chat_sessions s " +
+            "LEFT JOIN chat_messages m ON s.id = m.sessionId " +
+            "WHERE s.mode = :mode AND (s.title LIKE '%' || :query || '%' OR m.content LIKE '%' || :query || '%') " +
+            "ORDER BY s.updatedAtMillis DESC"
+    )
+    fun searchSessionsByMode(mode: String, query: String): Flow<List<ChatSessionEntity>>
 
     @Query("SELECT * FROM chat_sessions WHERE id = :sessionId LIMIT 1")
     suspend fun getSessionById(sessionId: Long): ChatSessionEntity?
@@ -31,6 +45,9 @@ interface ChatDao {
 
     @Query("DELETE FROM chat_sessions WHERE id = :sessionId")
     suspend fun deleteSessionById(sessionId: Long)
+
+    @Query("DELETE FROM chat_sessions WHERE mode = :mode")
+    suspend fun deleteSessionsByMode(mode: String)
 
     @Query("DELETE FROM chat_sessions")
     suspend fun deleteAllSessions()

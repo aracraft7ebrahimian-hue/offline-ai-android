@@ -11,14 +11,18 @@ class HistoryRepository(private val dao: TranscriptionDao) {
         return if (trimmed.isEmpty()) dao.observeAll() else dao.search(trimmed)
     }
 
+    suspend fun getAllOnce(): List<TranscriptionEntity> = dao.getAllOnce()
+
     suspend fun getById(id: Long): TranscriptionEntity? = dao.getById(id)
 
     suspend fun saveNew(
         title: String,
         text: String,
-        segmentsJson: String,
+        segmentsJson: String = "[]",
         sourceType: String,
-        durationSeconds: Float
+        durationSeconds: Float = 0f,
+        tagLabel: String = "",
+        summaryText: String = ""
     ): Long {
         val now = System.currentTimeMillis()
         return dao.insert(
@@ -29,7 +33,9 @@ class HistoryRepository(private val dao: TranscriptionDao) {
                 sourceType = sourceType,
                 durationSeconds = durationSeconds,
                 createdAtMillis = now,
-                updatedAtMillis = now
+                updatedAtMillis = now,
+                tagLabel = tagLabel,
+                summaryText = summaryText
             )
         )
     }

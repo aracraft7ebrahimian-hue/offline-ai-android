@@ -3,6 +3,7 @@ package com.offlineai.app.ui.screens.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.offlineai.app.core.security.SecureTokenStore
 import com.offlineai.app.core.storage.chat.ChatMessageEntity
 import com.offlineai.app.core.storage.chat.ChatRepository
 import com.offlineai.app.core.storage.chat.ChatSessionEntity
@@ -16,6 +17,7 @@ import com.offlineai.app.engine.chat.GenerationOutcome
 import com.offlineai.app.engine.chat.IncompleteModelException
 import com.offlineai.app.engine.chat.InsufficientRamException
 import com.offlineai.app.engine.chat.LlamaEngine
+import com.offlineai.app.engine.chat.ShardyOnlineClient
 import com.offlineai.app.model.ModelManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,11 +26,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+enum class ChatMode(val dbValue: String, val labelFa: String) {
+    OFFLINE("OFFLINE", "شاردی آفلاین"),
+    ONLINE("ONLINE", "شاردی آنلاین");
+
+    companion object {
+        fun fromDb(value: String?): ChatMode =
+            if (value == "ONLINE") ONLINE else OFFLINE
+    }
+}
 
 enum class ChatEngineState {
     IDLE,
@@ -39,6 +52,7 @@ enum class ChatEngineState {
 }
 
 data class ChatUiState(
+    val chatMode: ChatMode = ChatMode.OFFLINE,
     val currentSessionId: Long? = null,
     val sessionTitle: String = "گفتگوی جدید",
     val inputText: String = "",
@@ -56,6 +70,8 @@ data class ChatUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val llamaEngine: LlamaEngine,
+    private val onlineClient: ShardyOnlineClient,
+    private val tokenStore: SecureTokenStore,
     private val tinyAsrEngine: TinyAsrEngine,
     private val audioRecorder: AudioRecorder,
     private val modelManager: ModelManager,
@@ -75,9 +91,14 @@ class ChatViewModel(
     private val _historySearchQuery = MutableStateFlow("")
     val historySearchQuery: StateFlow<String> = _historySearchQuery.asStateFlow()
 
-    val sessions: StateFlow<List<ChatSessionEntity>> = _historySearchQuery
-        .flatMapLatest { q -> chatRepository.observeSessions(q) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _modeFlow = MutableStateFlow(ChatMode.OFFLINE)
+
+    /** Shows conversations matching the active mode (offline & online histories stay cleanly separated). */
+    val sessions: StateFlow<List<ChatSessionEntity>> = combine(_historySearchQuery, _modeFlow) { q, mode ->
+        q to mode
+    }.flatMapLatest { (q, mode) ->
+        chatRepository.observeSessions(query = q, mode = mode.dbValue)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var generationJob: Job? = null
     private var voiceJob: Job? = null
@@ -85,8 +106,30 @@ class ChatViewModel(
     private val voiceWords = ArrayList<WordTimestamp>()
     private var inputPrefixBeforeVoice: String = ""
 
-    fun refreshMemoryProfile() {
-        _uiState.update { it.copy(memoryProfile = llamaEngine.inspectMemoryProfile()) }
+    fun switchMode(newMode: ChatMode) {
+        if (_uiState.value.chatMode == newMode) return
+        stopGeneration()
+        _modeFlow.value = newMode
+        _sessionIdFlow.value = null
+        // Release offline LLM memory immediately if user moves to Online mode
+        if (newMode == ChatMode.ONLINE && llamaEngine.isLoaded) {
+            llamaEngine.unloadAsync()
+        }
+        _uiState.update {
+            it.copy(
+                chatMode = newMode,
+                currentSessionId = null,
+                sessionTitle = "گفتگوی جدید",
+                engineState = ChatEngineState.IDLE,
+                streamingText = "",
+                streamingMessageId = null,
+                canContinueLastMessage = false,
+                errorMessage = null
+            )
+        }
+        if (newMode == ChatMode.OFFLINE) {
+            preloadOfflineModelIfReady()
+        }
     }
 
     fun onInputChanged(newText: String) {
@@ -123,15 +166,18 @@ class ChatViewModel(
 
     fun openSession(sessionId: Long) {
         stopGeneration()
-        _sessionIdFlow.value = sessionId
         viewModelScope.launch {
             val session = chatRepository.getSessionById(sessionId)
+            val targetMode = ChatMode.fromDb(session?.mode)
+            _modeFlow.value = targetMode
+            _sessionIdFlow.value = sessionId
             val msgs = chatRepository.getMessagesOnce(sessionId)
             val lastAssistantIncomplete = msgs.lastOrNull()?.let {
                 it.role == "assistant" && it.isIncomplete
             } ?: false
             _uiState.update {
                 it.copy(
+                    chatMode = targetMode,
                     currentSessionId = sessionId,
                     sessionTitle = session?.title ?: "گفتگو",
                     streamingText = "",
@@ -139,6 +185,11 @@ class ChatViewModel(
                     canContinueLastMessage = lastAssistantIncomplete,
                     errorMessage = null
                 )
+            }
+            if (targetMode == ChatMode.OFFLINE) {
+                preloadOfflineModelIfReady()
+            } else if (llamaEngine.isLoaded) {
+                llamaEngine.unloadAsync()
             }
         }
     }
@@ -152,10 +203,11 @@ class ChatViewModel(
         }
     }
 
-    fun deleteAllSessions() {
+    fun deleteAllSessionsInCurrentMode() {
+        val mode = _uiState.value.chatMode
         viewModelScope.launch {
             startNewChat()
-            chatRepository.deleteAllSessions()
+            chatRepository.deleteSessionsByMode(mode.dbValue)
         }
     }
 
@@ -163,7 +215,8 @@ class ChatViewModel(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    fun preloadModelIfReady() {
+    fun preloadOfflineModelIfReady() {
+        if (_uiState.value.chatMode != ChatMode.OFFLINE) return
         if (!modelManager.isOfflineChatReady()) return
         if (llamaEngine.isLoaded || _uiState.value.engineState == ChatEngineState.LOADING_MODEL) return
 
@@ -176,7 +229,6 @@ class ChatViewModel(
                 )
             }
             try {
-                // Free ASR model if loaded so 4GB devices have maximum RAM headroom for Qwen3.5-2B
                 if (tinyAsrEngine.isLoaded) {
                     tinyAsrEngine.unload()
                 }
@@ -188,25 +240,15 @@ class ChatViewModel(
                     )
                 }
             } catch (e: InsufficientRamException) {
-                _uiState.update {
-                    it.copy(
-                        engineState = ChatEngineState.ERROR,
-                        errorMessage = e.message
-                    )
-                }
+                _uiState.update { it.copy(engineState = ChatEngineState.ERROR, errorMessage = e.message) }
             } catch (e: IncompleteModelException) {
-                _uiState.update {
-                    it.copy(
-                        engineState = ChatEngineState.ERROR,
-                        errorMessage = e.message
-                    )
-                }
+                _uiState.update { it.copy(engineState = ChatEngineState.ERROR, errorMessage = e.message) }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         engineState = ChatEngineState.ERROR,
                         errorMessage = e.message?.takeIf { m -> m.isNotBlank() }
-                            ?: "بارگذاری مدل چت ناموفق بود. لطفاً برنامه‌های پس‌زمینه را ببندید و دوباره تلاش کنید."
+                            ?: "بارگذاری شاردی آفلاین ناموفق بود. لطفاً برنامه‌های پس‌زمینه را ببندید و دوباره تلاش کنید."
                     )
                 }
             }
@@ -218,9 +260,16 @@ class ChatViewModel(
         if (text.isEmpty()) return
         if (_uiState.value.engineState == ChatEngineState.GENERATING) return
 
-        if (!modelManager.isOfflineChatReady()) {
+        val mode = _uiState.value.chatMode
+        if (mode == ChatMode.OFFLINE && !modelManager.isOfflineChatReady()) {
             _uiState.update {
-                it.copy(errorMessage = "ابتدا مدل چت آفلاین (Qwen3.5-2B) را دانلود کنید.")
+                it.copy(errorMessage = "ابتدا هسته چت آفلاین شاردی را از صفحه «مدل‌ها» دانلود کنید.")
+            }
+            return
+        }
+        if (mode == ChatMode.ONLINE && !tokenStore.hasToken()) {
+            _uiState.update {
+                it.copy(errorMessage = "توکن شاردی وارد نشده است. ابتدا توکن خود را ثبت کنید یا روی «شاردی آفلاین» بروید.")
             }
             return
         }
@@ -229,20 +278,22 @@ class ChatViewModel(
         _uiState.update { it.copy(inputText = "", errorMessage = null, canContinueLastMessage = false) }
 
         generationJob = viewModelScope.launch {
-            val sessionId = _sessionIdFlow.value ?: chatRepository.createSessionFromFirstMessage(text).also { newId ->
-                _sessionIdFlow.value = newId
-                val session = chatRepository.getSessionById(newId)
-                _uiState.update {
-                    it.copy(
-                        currentSessionId = newId,
-                        sessionTitle = session?.title ?: "گفتگوی جدید"
-                    )
+            val sessionId = _sessionIdFlow.value
+                ?: chatRepository.createSessionFromFirstMessage(text, mode = mode.dbValue).also { newId ->
+                    _sessionIdFlow.value = newId
+                    val session = chatRepository.getSessionById(newId)
+                    _uiState.update {
+                        it.copy(
+                            currentSessionId = newId,
+                            sessionTitle = session?.title ?: "گفتگوی جدید"
+                        )
+                    }
                 }
-            }
 
             chatRepository.addMessage(sessionId, role = "user", content = text)
             val historyForPrompt = chatRepository.getMessagesOnce(sessionId)
             runGeneration(
+                mode = mode,
                 sessionId = sessionId,
                 promptHistory = historyForPrompt,
                 existingAssistantMsg = null
@@ -252,21 +303,23 @@ class ChatViewModel(
 
     fun stopGeneration() {
         llamaEngine.requestStop()
+        onlineClient.requestStop()
     }
 
     fun continueLastResponse() {
         val sessionId = _sessionIdFlow.value ?: return
         if (_uiState.value.engineState == ChatEngineState.GENERATING) return
+        val mode = _uiState.value.chatMode
 
         generationJob = viewModelScope.launch {
             val allMsgs = chatRepository.getMessagesOnce(sessionId)
             val lastMsg = allMsgs.lastOrNull() ?: return@launch
             if (lastMsg.role != "assistant") return@launch
 
-            val historyWithoutLast = allMsgs.dropLast(1)
             runGeneration(
+                mode = mode,
                 sessionId = sessionId,
-                promptHistory = historyWithoutLast,
+                promptHistory = allMsgs.dropLast(1),
                 existingAssistantMsg = lastMsg
             )
         }
@@ -275,6 +328,7 @@ class ChatViewModel(
     fun regenerateLastResponse() {
         val sessionId = _sessionIdFlow.value ?: return
         if (_uiState.value.engineState == ChatEngineState.GENERATING) return
+        val mode = _uiState.value.chatMode
 
         generationJob = viewModelScope.launch {
             val allMsgs = chatRepository.getMessagesOnce(sessionId)
@@ -286,6 +340,7 @@ class ChatViewModel(
             val updatedHistory = chatRepository.getMessagesOnce(sessionId)
 
             runGeneration(
+                mode = mode,
                 sessionId = sessionId,
                 promptHistory = updatedHistory,
                 existingAssistantMsg = null
@@ -297,6 +352,7 @@ class ChatViewModel(
         val clean = newContent.trim()
         val sessionId = _sessionIdFlow.value ?: return
         if (clean.isEmpty() || _uiState.value.engineState == ChatEngineState.GENERATING) return
+        val mode = _uiState.value.chatMode
 
         generationJob = viewModelScope.launch {
             val allMsgs = chatRepository.getMessagesOnce(sessionId)
@@ -314,6 +370,7 @@ class ChatViewModel(
             val updatedHistory = chatRepository.getMessagesOnce(sessionId)
 
             runGeneration(
+                mode = mode,
                 sessionId = sessionId,
                 promptHistory = updatedHistory,
                 existingAssistantMsg = null
@@ -322,23 +379,26 @@ class ChatViewModel(
     }
 
     private suspend fun runGeneration(
+        mode: ChatMode,
         sessionId: Long,
         promptHistory: List<ChatMessageEntity>,
         existingAssistantMsg: ChatMessageEntity?
     ) {
         _uiState.update {
             it.copy(
-                engineState = if (llamaEngine.isLoaded) ChatEngineState.GENERATING else ChatEngineState.LOADING_MODEL,
+                engineState = if (mode == ChatMode.OFFLINE && !llamaEngine.isLoaded) {
+                    ChatEngineState.LOADING_MODEL
+                } else ChatEngineState.GENERATING,
                 errorMessage = null,
                 canContinueLastMessage = false
             )
         }
 
         try {
-            if (tinyAsrEngine.isLoaded) {
-                tinyAsrEngine.unload()
+            if (mode == ChatMode.OFFLINE) {
+                if (tinyAsrEngine.isLoaded) tinyAsrEngine.unload()
+                llamaEngine.ensureLoaded()
             }
-            llamaEngine.ensureLoaded()
 
             val assistantMsgId: Long
             val initialText: String
@@ -364,17 +424,27 @@ class ChatViewModel(
                 )
             }
 
-            val outcome = llamaEngine.generateReply(
-                history = promptHistory,
-                continuationPrefix = if (initialText.isNotEmpty()) initialText else null,
-                onTokenChunk = { chunk ->
-                    accumulated.append(chunk)
-                    val snapshot = accumulated.toString()
-                    _uiState.update { state ->
-                        state.copy(streamingText = snapshot)
+            val outcome = if (mode == ChatMode.OFFLINE) {
+                llamaEngine.generateReply(
+                    history = promptHistory,
+                    continuationPrefix = if (initialText.isNotEmpty()) initialText else null,
+                    onTokenChunk = { chunk ->
+                        accumulated.append(chunk)
+                        val snapshot = accumulated.toString()
+                        _uiState.update { state -> state.copy(streamingText = snapshot) }
                     }
-                }
-            )
+                )
+            } else {
+                onlineClient.streamReply(
+                    history = promptHistory,
+                    continuationPrefix = if (initialText.isNotEmpty()) initialText else null,
+                    onTokenChunk = { chunk ->
+                        accumulated.append(chunk)
+                        val snapshot = accumulated.toString()
+                        _uiState.update { state -> state.copy(streamingText = snapshot) }
+                    }
+                )
+            }
 
             val finalContent = accumulated.toString().trim()
             val isIncomplete = outcome == GenerationOutcome.STOPPED_BY_USER ||
@@ -391,10 +461,7 @@ class ChatViewModel(
                     createdAtMillis = System.currentTimeMillis()
                 )
                 chatRepository.updateMessage(
-                    baseMsg.copy(
-                        content = finalContent,
-                        isIncomplete = isIncomplete
-                    )
+                    baseMsg.copy(content = finalContent, isIncomplete = isIncomplete)
                 )
             }
 
@@ -409,7 +476,7 @@ class ChatViewModel(
         } catch (_: CancellationException) {
             _uiState.update {
                 it.copy(
-                    engineState = if (llamaEngine.isLoaded) ChatEngineState.READY else ChatEngineState.IDLE,
+                    engineState = ChatEngineState.IDLE,
                     streamingMessageId = null,
                     streamingText = ""
                 )
@@ -439,13 +506,13 @@ class ChatViewModel(
                     streamingMessageId = null,
                     streamingText = "",
                     errorMessage = e.message?.takeIf { m -> m.isNotBlank() }
-                        ?: "خطایی در تولید پاسخ رخ داد. لطفاً دوباره تلاش کنید."
+                        ?: "خطایی در دریافت پاسخ رخ داد. لطفاً دوباره تلاش کنید."
                 )
             }
         }
     }
 
-    // ---- Offline Voice Input via TinyASR into Input Box (without auto-send) ----
+    // ---- Offline Voice Input via TinyASR into Composer (NO auto-send) ----
 
     fun toggleVoiceInput() {
         if (_uiState.value.isVoiceListening) {
@@ -460,7 +527,7 @@ class ChatViewModel(
         if (!modelManager.isPersianAsrReady()) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "برای تایپ صوتی آفلاین، ابتدا مدل‌های گفتار فارسی (TinyASR و Silero VAD) را از بخش «مدل‌ها» دانلود کنید."
+                    errorMessage = "برای تایپ صوتی آفلاین، ابتدا بسته تبدیل صدا به متن فارسی را از صفحه «مدل‌ها» دانلود کنید."
                 )
             }
             return
@@ -472,7 +539,7 @@ class ChatViewModel(
             it.copy(
                 isVoiceListening = true,
                 isVoiceFinalizing = false,
-                voiceStatusHint = "در حال گوش دادن... صحبت کنید و پس از پایان دوباره میکروفون را بزنید.",
+                voiceStatusHint = "در حال گوش دادن... پس از پایان دوباره میکروفون را بزنید تا متن در کادر قرار گیرد.",
                 errorMessage = null
             )
         }
@@ -483,14 +550,14 @@ class ChatViewModel(
                 voiceSession = session
                 audioRecorder.recordLoop(
                     isPaused = { false },
-                    onAmplitude = { /* lightweight indicator in chat input bar */ },
+                    onAmplitude = {},
                     onAudioChunk = { samples, length ->
                         val events = session.push(samples, length)
                         applyVoiceEvents(events)
                     }
                 )
             } catch (_: CancellationException) {
-                // Handled in stopVoiceInput
+                // Handled on stop
             } catch (e: Exception) {
                 closeVoiceSession()
                 _uiState.update {
@@ -529,7 +596,6 @@ class ChatViewModel(
                 }
             } finally {
                 closeVoiceSession()
-                // Unload TinyASR right after voice dictation on low-RAM phones to keep RAM free for Qwen3.5
                 if (_uiState.value.memoryProfile?.lowMemoryMode == true && tinyAsrEngine.isLoaded) {
                     runCatching { tinyAsrEngine.unload() }
                 }
@@ -575,7 +641,6 @@ class ChatViewModel(
         s?.close()
     }
 
-    /** Called when leaving ChatScreen so Qwen3.5-2B RAM is immediately freed for voice features. */
     fun releaseResourcesOnExit() {
         stopGeneration()
         generationJob?.cancel()
@@ -592,6 +657,8 @@ class ChatViewModel(
 
     class Factory(
         private val llamaEngine: LlamaEngine,
+        private val onlineClient: ShardyOnlineClient,
+        private val tokenStore: SecureTokenStore,
         private val tinyAsrEngine: TinyAsrEngine,
         private val audioRecorder: AudioRecorder,
         private val modelManager: ModelManager,
@@ -601,6 +668,8 @@ class ChatViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return ChatViewModel(
                 llamaEngine = llamaEngine,
+                onlineClient = onlineClient,
+                tokenStore = tokenStore,
                 tinyAsrEngine = tinyAsrEngine,
                 audioRecorder = audioRecorder,
                 modelManager = modelManager,

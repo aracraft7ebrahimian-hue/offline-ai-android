@@ -1,36 +1,56 @@
 package com.offlineai.app.ui.navigation
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 
 object NavRoutes {
     const val HOME = "home"
-    const val RECORD = "record"
-    const val FILE = "file"
-    const val CHAT = "chat?sessionId={sessionId}"
-    const val RESULT = "result/{id}"
+    const val CHAT = "chat?sessionId={sessionId}&mode={mode}"
+    const val CHAT_TAB_ROUTE = "chat?sessionId=-1&mode=OFFLINE"
+    const val AGENT = "agent"
     const val HISTORY = "history"
-    const val MODELS = "models"
     const val SETTINGS = "settings"
 
+    // Dedicated Feature & Tool Routes
+    const val RECORD = "record"
+    const val FILE = "file"
+    const val TRANSLATE = "translate"
+    const val TEXT_TOOLS = "text_tools"
+    const val SUBTITLE = "subtitle"
+    const val SMART_NOTE = "smart_note"
+    const val OCR = "ocr"
+    const val TTS = "tts"
+    const val SEMANTIC_SEARCH = "semantic_search"
+    const val MODELS = "models"
+    const val TOKEN_SETUP = "token_setup"
+    const val ABOUT = "about"
+    const val RESULT = "result/{id}"
+
     fun result(id: Long): String = "result/$id"
-    fun chat(sessionId: Long? = null): String =
-        if (sessionId != null && sessionId > 0L) "chat?sessionId=$sessionId" else "chat?sessionId=-1"
+
+    fun chat(sessionId: Long? = null, mode: String = "OFFLINE"): String {
+        val id = sessionId?.takeIf { it > 0L } ?: -1L
+        return "chat?sessionId=$id&mode=$mode"
+    }
 }
 
 data class BottomTab(
-    val route: String,
+    val routePattern: String,
+    val navigateRoute: String,
     val labelFa: String,
     val icon: ImageVector
 )
 
+/** Exact 5 bottom navigation tabs requested for Shardy v3.0. */
 val MainBottomTabs = listOf(
-    BottomTab(NavRoutes.HOME, "خانه", Icons.Outlined.Home),
-    BottomTab(NavRoutes.HISTORY, "تاریخچه", Icons.Outlined.History),
-    BottomTab(NavRoutes.MODELS, "مدل‌ها", Icons.Outlined.Memory),
-    BottomTab(NavRoutes.SETTINGS, "تنظیمات", Icons.Outlined.Settings)
+    BottomTab(NavRoutes.HOME, NavRoutes.HOME, "خانه", Icons.Outlined.Home),
+    BottomTab(NavRoutes.CHAT, NavRoutes.CHAT_TAB_ROUTE, "چت", Icons.Outlined.Forum),
+    BottomTab(NavRoutes.AGENT, NavRoutes.AGENT, "ایجنت", Icons.Outlined.AutoAwesome),
+    BottomTab(NavRoutes.HISTORY, NavRoutes.HISTORY, "تاریخچه", Icons.Outlined.History),
+    BottomTab(NavRoutes.SETTINGS, NavRoutes.SETTINGS, "تنظیمات", Icons.Outlined.Settings)
 )

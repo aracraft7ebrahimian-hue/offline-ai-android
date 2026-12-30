@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Microphone for offline live speech-to-text -->
+    <!-- Microphone: requested only when user records offline speech or enables floating voice -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Used ONLY when user explicitly downloads AI models from Hugging Face -->
+    <!-- Camera: requested only when user taps Camera inside Photo OCR -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Floating voice-to-text overlay button permission (requested only when user enables it) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Internet: used ONLY for user-initiated model downloads and explicit Shardy Online Chat -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name=".OfflineAiApp"
@@ -23,12 +33,59 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Floating offline voice-to-text overlay service (zero processing when idle) -->
+        <service
+            android:name=".floating.FloatingVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|microphone">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating offline Persian speech-to-text overlay button" />
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Shardy Small Home Screen Widget (2x1) -->
+        <receiver
+            android:name=".widget.ShardySmallWidgetProvider"
+            android:exported="false"
+            android:label="Shardy سریع (کوچک)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shardy_widget_small_info" />
+        </receiver>
+
+        <!-- Shardy Medium Home Screen Widget (4x2) -->
+        <receiver
+            android:name=".widget.ShardyMediumWidgetProvider"
+            android:exported="false"
+            android:label="Shardy دستیار (متوسط)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shardy_widget_medium_info" />
+        </receiver>
     </application>
 
 </manifest>

@@ -6,83 +6,123 @@ import com.offlineai.app.model.ModelArtifact
 import com.offlineai.app.model.ModelCapability
 
 /**
- * Active Module 1A: Telegram TinyASR Persian INT4 Zipformer recognizer.
+ * Active Module 1A: Persian Speech-to-Text recognizer (TinyASR fa.tzf.gz).
  */
 object PersianAsrModelModule : AiModelModule {
     override val id: String = "tinyasr_fa"
-    override val nameFa: String = "مدل گفتار فارسی (TinyASR)"
-    override val subtitleFa: String = "تبدیل دقیق صدای فارسی به متن با نقطه‌گذاری و تایم‌استمپ"
+    override val nameFa: String = "موتور تبدیل صدای فارسی به متن"
+    override val subtitleFa: String = "تبدیل دقیق گفتار فارسی با نقطه‌گذاری و تایم‌استمپ"
     override val descriptionFa: String =
-        "مدل سبک و سریع Zipformer2 با کوانتیزاسیون ۴ بیتی از TelegramMessenger/TinyASR، بهینه برای اجرا روی گوشی‌های ضعیف با مصرف حدود ۱۰۰ مگابایت رم."
+        "موتور سبک و سریع تبدیل صدا به متن فارسی، بهینه برای ضبط زنده، تبدیل فایل صوتی و زیرنویس ویدیو با مصرف رم حدود ۱۰۰ مگابایت."
     override val capability: ModelCapability = ModelCapability.SPEECH_TO_TEXT
     override val artifacts: List<ModelArtifact> = listOf(
         ModelArtifact(
             id = "fa_tzf",
-            downloadUrl = AppConfig.TINYASR_FA_URL,
+            downloadUrl = AppConfig.ASR_FA_URL,
             finalFileName = "fa.tzf",
-            expectedCompressedBytes = AppConfig.TINYASR_FA_COMPRESSED_BYTES,
-            expectedUncompressedBytes = AppConfig.TINYASR_FA_UNCOMPRESSED_BYTES,
+            expectedCompressedBytes = AppConfig.ASR_FA_COMPRESSED_BYTES,
+            expectedUncompressedBytes = AppConfig.ASR_FA_UNCOMPRESSED_BYTES,
             isGzipped = true
         )
     )
 }
 
 /**
- * Active Module 1B: Silero VAD ONNX model used by TinyASR for accurate speech/silence segmentation.
+ * Active Module 1B: Voice Activity Detection (Silero VAD).
  */
 object SileroVadModelModule : AiModelModule {
     override val id: String = "silero_vad"
-    override val nameFa: String = "مدل تشخیص گفتار (Silero VAD)"
-    override val subtitleFa: String = "تشخیص هوشمند گفتار از سکوت و برش جملات"
+    override val nameFa: String = "تشخیص هوشمند گفتار از سکوت"
+    override val subtitleFa: String = "جداسازی صدای انسان از نویز و برش دقیق جملات"
     override val descriptionFa: String =
-        "مدل سبک Silero VAD برای تفکیک صدای انسان از نویز و سکوت، مورد نیاز برای ضبط زنده و تبدیل فایل‌های طولانی."
+        "فیلتر سبک تشخیص گفتار برای بهبود دقت ضبط زنده، یادداشت صوتی و تبدیل فایل‌های طولانی."
     override val capability: ModelCapability = ModelCapability.VOICE_ACTIVITY_DETECTION
     override val artifacts: List<ModelArtifact> = listOf(
         ModelArtifact(
             id = "silero_vad_onnx",
-            downloadUrl = AppConfig.SILERO_VAD_URL,
+            downloadUrl = AppConfig.VAD_URL,
             finalFileName = "silero_vad.onnx",
-            expectedCompressedBytes = AppConfig.SILERO_VAD_COMPRESSED_BYTES,
-            expectedUncompressedBytes = AppConfig.SILERO_VAD_UNCOMPRESSED_BYTES,
+            expectedCompressedBytes = AppConfig.VAD_COMPRESSED_BYTES,
+            expectedUncompressedBytes = AppConfig.VAD_UNCOMPRESSED_BYTES,
             isGzipped = true
         )
     )
 }
 
 /**
- * Active Module 2: Qwen3.5-2B Q4_K_M GGUF Offline Persian Chat LLM (Apache 2.0, ~1.28 GB).
+ * Active Module 2: Shardy Offline Chat & Language Engine (no underlying LLM name exposed in UI).
  */
 object OfflineChatModelModule : AiModelModule {
     override val id: String = "qwen35_2b_chat"
-    override val nameFa: String = "مدل چت آفلاین (Qwen3.5-2B)"
-    override val subtitleFa: String = "گفتگوی فارسی آفلاین با کوانتایز Q4_K_M (لایسنس Apache 2.0)"
+    override val nameFa: String = "هسته چت آفلاین شاردی"
+    override val subtitleFa: String = "چت، ترجمه، خلاصه‌سازی، اصلاح متن و ایجنت‌های آفلاین"
     override val descriptionFa: String =
-        "مدل زبانی Qwen3.5-2B با کوانتایز Q4_K_M و موتور بومی llama.cpp برای اجرای روان روی گوشی‌های ۴ تا ۶ گیگابایت رم، کاملاً آفلاین و بدون اینترنت."
+        "هسته هوشمند آفلاین شاردی برای پاسخگویی فارسی، ترجمه، خلاصه‌سازی و اجرای ایجنت‌ها روی گوشی‌های ۴ تا ۶ گیگابایت رم بدون نیاز به اینترنت."
     override val capability: ModelCapability = ModelCapability.OFFLINE_CHAT
     override val artifacts: List<ModelArtifact> = listOf(
         ModelArtifact(
-            id = "qwen35_2b_q4_k_m",
-            downloadUrl = AppConfig.QWEN35_2B_URL,
+            id = "shardy_offline_chat_gguf",
+            downloadUrl = AppConfig.OFFLINE_CHAT_MODEL_URL,
             finalFileName = "Qwen3.5-2B-Q4_K_M.gguf",
-            expectedCompressedBytes = AppConfig.QWEN35_2B_BYTES,
-            expectedUncompressedBytes = AppConfig.QWEN35_2B_BYTES,
-            isGzipped = false
+            expectedCompressedBytes = AppConfig.OFFLINE_CHAT_MODEL_BYTES,
+            expectedUncompressedBytes = AppConfig.OFFLINE_CHAT_MODEL_BYTES,
+            isGzipped = false,
+            expectedMagicAscii = "GGUF"
         )
     )
-    override val isComingSoon: Boolean = false
 }
 
 /**
- * Future Module 3: Offline Persian Text-to-Speech (stub ready for future integration).
+ * Active Module 3: Offline Persian + English OCR (tessdata_fast fas + eng).
  */
-object TextToSpeechModelModule : AiModelModule {
-    override val id: String = "offline_tts_fa"
-    override val nameFa: String = "تبدیل متن به صدا"
-    override val subtitleFa: String = "خواندن متون فارسی با صدای طبیعی و آفلاین"
+object OfflineOcrModelModule : AiModelModule {
+    override val id: String = "ocr_fa_en"
+    override val nameFa: String = "موتور خواندن عکس (فارسی و انگلیسی)"
+    override val subtitleFa: String = "استخراج متن از تصاویر گالری و دوربین بدون اینترنت"
     override val descriptionFa: String =
-        "در نسخه‌های آینده تبدیل متن فارسی به صوت طبیعی کاملاً روی دستگاه اضافه خواهد شد."
-    override val capability: ModelCapability = ModelCapability.TEXT_TO_SPEECH
-    override val artifacts: List<ModelArtifact> = emptyList()
-    override val isComingSoon: Boolean = true
-    override val downloadSizeBytes: Long = 0L
+        "بسته سبک تشخیص حروف فارسی و انگلیسی از روی عکس، اسناد و اسکرین‌شات‌ها با اجرای کامل روی گوشی."
+    override val capability: ModelCapability = ModelCapability.OFFLINE_OCR
+    override val artifacts: List<ModelArtifact> = listOf(
+        ModelArtifact(
+            id = "ocr_fas",
+            downloadUrl = AppConfig.OCR_FA_URL,
+            finalFileName = "fas.traineddata",
+            expectedCompressedBytes = AppConfig.OCR_FA_BYTES,
+            expectedUncompressedBytes = AppConfig.OCR_FA_BYTES,
+            isGzipped = false,
+            subDir = "tessdata"
+        ),
+        ModelArtifact(
+            id = "ocr_eng",
+            downloadUrl = AppConfig.OCR_EN_URL,
+            finalFileName = "eng.traineddata",
+            expectedCompressedBytes = AppConfig.OCR_EN_BYTES,
+            expectedUncompressedBytes = AppConfig.OCR_EN_BYTES,
+            isGzipped = false,
+            subDir = "tessdata"
+        )
+    )
+}
+
+/**
+ * Active Module 4: Offline Semantic Search Embedding Core (multilingual-e5-small GGUF).
+ */
+object SemanticEmbeddingModelModule : AiModelModule {
+    override val id: String = "semantic_search_emb"
+    override val nameFa: String = "موتور جستجوی معنایی آفلاین"
+    override val subtitleFa: String = "جستجو بر اساس معنی در صداها، چت‌ها، یادداشت‌ها و عکس‌ها"
+    override val descriptionFa: String =
+        "موتور سبک درک معنایی فارسی و انگلیسی برای پیدا کردن مطالب مرتبط در تاریخچه حتی وقتی کلمه دقیق آن را به یاد ندارید."
+    override val capability: ModelCapability = ModelCapability.SEMANTIC_SEARCH
+    override val artifacts: List<ModelArtifact> = listOf(
+        ModelArtifact(
+            id = "semantic_emb_gguf",
+            downloadUrl = AppConfig.EMBEDDING_MODEL_URL,
+            finalFileName = "semantic_embed_q8.gguf",
+            expectedCompressedBytes = AppConfig.EMBEDDING_MODEL_BYTES,
+            expectedUncompressedBytes = AppConfig.EMBEDDING_MODEL_BYTES,
+            isGzipped = false,
+            expectedMagicAscii = "GGUF"
+        )
+    )
 }
