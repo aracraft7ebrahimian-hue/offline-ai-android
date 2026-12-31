@@ -33,15 +33,26 @@
 - Battery circular arc ring + % + charging/mA state; thermal headroom (distance to throttling) + battery °C + live sparkline; app CPU % (`/proc/self/stat`) + sparkline; app RAM MB (`/proc/self/status` `VmRSS`) + sparkline + separate active offline AI model RAM; offline engine status, active ASR/Chat models, and real last ASR & Chat speeds.
 - Lifecycle-scoped polling: **zero background CPU work** when Monitor is closed.
 
-## 7. Wispr Flow Floating Bubble & Online/Offline ASR
-- Small transparent circular pill (no dark square, never covers chat messages) tinted with active Shardy accent & Liquid Glass styling.
-- Smart visibility: appears **only** when an editable text box is focused and keyboard is open (Telegram, WhatsApp, Browser, SMS, etc.), with smooth spring appear/hide and manual Show trigger from notification/Settings.
-- Boot & force-stop service recovery; clear permission checklist (Overlay, Accessibility, Microphone) with direct Settings buttons.
-- Full floating recording bar above keyboard (`✕` cancel, live center waveform, accent `✓` confirm, live text, framed **«قطع و درج»** button), never hidden under keyboard or clipped off-screen.
-- Privacy-strict Accessibility: checks focus & inserts text only — NEVER reads, logs, stores, or transmits other apps' text. Zero CPU/battery when hidden.
-- Multi-language TinyASR (`TelegramMessenger/TinyASR` on Hugging Face) + optional user-key Online STT (Gemini / OpenAI-compatible) with offline-by-default privacy notice and 1-tap offline fallback preserving audio.
+## 7. Liquid Glass Technical Spec, Wispr Flow Single Pill & Pure Circular Icon
+- **6 Mandatory Glass Layers (floating chrome ONLY — bottom pill bar, detached round Search button, Wispr Flow pill, and Settings miniature preview):**
+  1. Live Clipped Backdrop Blur (`RenderEffect.createBlurEffect`, `22–26dp` bar/search, `16–20dp` bubble) over full-height scrollable content (`Box` overlay, NEVER `Scaffold(bottomBar)` reservation).
+  2. Edge Refraction Lens Warp (API 33+ AGSL `RuntimeShader`, `8–14dp` edge band; enhanced rim on < API 33).
+  3. Translucent Tint + `ColorMatrix` Vibrancy (`1.28–1.35×` saturation) + `4–8%` active Accent tint + `2.5%` micro-noise.
+  4. Vertical Refractive Rim (`1.25–1.4dp` stroke: top white `0.62–0.72` → side `0.15` → bottom `0.10–0.22`).
+  5. Top-Half-Only Glossy Specular Highlight (`white 0.24–0.28 → 0`).
+  6. Outer-Only Soft Ambient Shadow (`ClipOp.Difference` strictly outside silhouette, `y = 8dp`, blur `26dp`, NEVER `Modifier.shadow` on translucent shapes).
+- **Lightweight Fallback (API 26–30, `isLowRamDevice`, RAM ≤ 4 GB, or cross-window blur off):** vertical translucent glass gradient (`Light: white 0.60–0.68 → 0.40–0.48`, `Dark: #1C1C22 0.68–0.74 → 0.56–0.64`) + accent tint + refractive rim + top specular highlight + micro-noise.
+- **Pure Circular Floating Icon:** `LiquidGlassFloatingIconView` strictly `≤ 1/10` screen width, `elevation = 0f`, `PixelFormat.TRANSLUCENT`, `alpha == 0` outside anti-aliased circle (ZERO light/dark square or halo on Light, Dark, or Colorful backgrounds). Detached from `WindowManager` when hidden (zero CPU/RAM/battery).
+- **Single Ultra-Slim Wispr Flow Recording Capsule (`48dp` tall):** ONE single translucent glass pill above keyboard (`[ ✕ | live tapered waveform + live RTL text + Undo ↶ | Accent ✓ قطع و درج ]`), API 31+ `isCrossWindowBlurEnabled` + dynamic listener, never overlaps chat messages or input box.
 
-## 8. Non-Negotiables
-- Never touch Shardy Voice (`v1.1.0`).
+## 8. Real-Time Streaming Voice Correction (Shardy Voice Typing Only)
+- **3-Layer Non-Blocking Pipeline (`Dispatchers.Default` + `CONFLATED` channel):**
+  1. Streaming ASR partials (`200–300ms`)
+  2. Local Agreement Stabilizer (locks words after 2 consecutive agreeing hypotheses or `600ms` VAD silence; only trailing `3–6` words mutable; rate-limited ≤ 5 updates/sec; word-level diffs)
+  3. Deterministic Offline Corrector (configurable Persian/English filler & stutter removal preserving meaningful «یعنی»/«like», semantic-category self-correction e.g. «فردا ساعت سه، نه چهار» → «فردا ساعت چهار», Arabic→Persian + ZWNJ half-space normalization, bidirectional contextual homophone rescoring + Personal Dictionary, 1-tap Undo `↶`, and tap-word alternative candidates).
+- **Dual-Path Insertion (`StreamingTextBridge`):** `InputConnectionStreamingBridge` (`beginBatchEdit`/`commitText`/`setComposingText`/`endBatchEdit`) when `InputConnection` is available; `AccessibilityCommittedStreamingBridge` for third-party Accessibility overlays (uncertain trailing words remain cleanly inside the pill without flickering target text boxes).
+
+## 9. Non-Negotiables
+- Never touch Shardy Voice (`v1.1.0`, separate read-only repo).
 - Zero bundled models inside APK; zero raw API/stacktrace errors shown to users; never log, display, or screenshot user API keys.
-- Verify screenshots across all 4 designs, 2 glass modes, 3 button shapes, multiple accents, Dark/Light themes, 3 UI languages, Live Monitor, and Wispr Flow bubble states before delivery.
+- All Section 7.8 pixel glass tests, Section 8 real-time voice correction tests, circular icon zero-square tests, 360dp + `1.3f` fontScale layout checks, and visual proof screenshots must pass before release.

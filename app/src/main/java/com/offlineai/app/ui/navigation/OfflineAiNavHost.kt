@@ -3,37 +3,39 @@ package com.offlineai.app.ui.navigation
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.offlineai.app.core.storage.ShardyDesignStyle
+import com.offlineai.app.ui.components.LocalGlassBackdropState
+import com.offlineai.app.ui.components.ShardyFloatingBottomBar
+import com.offlineai.app.ui.components.rememberShardyBackdropState
+import com.offlineai.app.ui.components.shardyGlassBackdropSource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -81,6 +83,8 @@ fun OfflineAiRoot(
     val reduceMotion = rememberReduceMotion()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val ext = LocalExtendedColors.current
+    val backdropState = rememberShardyBackdropState()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -91,6 +95,16 @@ fun OfflineAiRoot(
         else -> currentRoute
     }
     val showBottomBar = MainBottomTabs.any { it.routePattern == normalizedTabRoute } && !isImeVisible
+
+    LaunchedEffect(
+        currentRoute,
+        ext.themeMode,
+        ext.colorPalette,
+        ext.designStyle,
+        ext.glassMaterial
+    ) {
+        backdropState.notifyBackdropDirty()
+    }
 
     // Handle Home Screen Widget & Floating Menu deep-link launches
     val pendingDeepLink by container.pendingDeepLinkRoute.collectAsState()
@@ -190,61 +204,49 @@ fun OfflineAiRoot(
         navigateToTab(NavRoutes.AGENT)
     }
 
-    ShardyAuroraBackdrop {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = 16.dp, start = 14.dp, end = 14.dp)
-                ) { data ->
-                    Snackbar(
-                        snackbarData = data,
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            },
-            bottomBar = {
-                if (showBottomBar) {
-                    com.offlineai.app.ui.components.ShardyFloatingBottomBar(
-                        tabs = MainBottomTabs,
-                        currentRoute = normalizedTabRoute,
-                        onSelectTab = { tab -> navigateToTab(tab.navigateRoute) },
-                        onOpenSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) { launchSingleTop = true } }
-                    )
-                }
-            }
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = NavRoutes.HOME,
-                modifier = Modifier
+    val isClassicDocked = ext.designStyle == ShardyDesignStyle.CLASSIC
+    // Chat screen has a bottom composer; pad it cleanly above the floating bar when keyboard is closed
+    val chatFloatingPad = if (!isClassicDocked && showBottomBar && normalizedTabRoute == NavRoutes.CHAT) 86.dp else 0.dp
+
+    CompositionLocalProvider(LocalGlassBackdropState provides backdropState) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // LAYER 0: Full-height scrollable backdrop + NavHost (NO Scaffold bottomBar reservation!)
+            val backdropModifier = if (!isClassicDocked) {
+                Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-                    .imePadding(),
-                enterTransition = {
-                    fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.End,
-                        animationSpec = ShardySprings.spatialSlow(reduceMotion),
-                        initialOffset = { it / 14 }
-                    )
-                },
-                exitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) },
-                popEnterTransition = {
-                    fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = ShardySprings.spatialSlow(reduceMotion),
-                        initialOffset = { it / 14 }
-                    )
-                },
-                popExitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) }
-            ) {
+                    .shardyGlassBackdropSource(backdropState)
+            } else {
+                Modifier.fillMaxSize()
+            }
+
+            ShardyAuroraBackdrop(modifier = backdropModifier) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = NavRoutes.HOME,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(bottom = chatFloatingPad)
+                            .imePadding(),
+                        enterTransition = {
+                            fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
+                                towards = AnimatedContentTransitionScope.SlideDirection.End,
+                                animationSpec = ShardySprings.spatialSlow(reduceMotion),
+                                initialOffset = { it / 14 }
+                            )
+                        },
+                        exitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) },
+                        popEnterTransition = {
+                            fadeIn(animationSpec = ShardySprings.effectsDefault(reduceMotion)) + slideIntoContainer(
+                                towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                                animationSpec = ShardySprings.spatialSlow(reduceMotion),
+                                initialOffset = { it / 14 }
+                            )
+                        },
+                        popExitTransition = { fadeOut(animationSpec = ShardySprings.effectsFast(reduceMotion)) }
+                    ) {
             composable(NavRoutes.HOME) {
                 HomeScreen(
                     modelManager = container.modelManager,
@@ -585,6 +587,48 @@ fun OfflineAiRoot(
                     onShowMessage = showMessage
                 )
             }
+                    }
+                    if (isClassicDocked && showBottomBar) {
+                        ShardyFloatingBottomBar(
+                            tabs = MainBottomTabs,
+                            currentRoute = normalizedTabRoute,
+                            onSelectTab = { tab -> navigateToTab(tab.navigateRoute) },
+                            onOpenSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) { launchSingleTop = true } }
+                        )
+                    }
+                }
+            }
+
+            // LAYER 1: Floating Liquid Glass / Bento / Pixel Bottom Bar + Detached Search (floats OVER content!)
+            if (!isClassicDocked && showBottomBar) {
+                ShardyFloatingBottomBar(
+                    tabs = MainBottomTabs,
+                    currentRoute = normalizedTabRoute,
+                    onSelectTab = { tab -> navigateToTab(tab.navigateRoute) },
+                    onOpenSearch = { navController.navigate(NavRoutes.SEMANTIC_SEARCH) { launchSingleTop = true } },
+                    backdropState = backdropState,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
+            // Snackbar always cleanly ABOVE the floating bottom bar — never overlaps navigation!
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(
+                        bottom = if (showBottomBar) 92.dp else 18.dp,
+                        start = 14.dp,
+                        end = 14.dp
+                    )
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }

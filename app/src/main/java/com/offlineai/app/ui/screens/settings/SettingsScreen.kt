@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import com.offlineai.app.ui.components.LiquidGlassSurface
+import com.offlineai.app.ui.components.rememberShardyBackdropState
+import com.offlineai.app.ui.components.shardyGlassBackdropSource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Check
@@ -1210,99 +1216,255 @@ private fun DesignStylePickerCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalExtendedColors.current
-    val shape = RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 6.dp else 16.dp)
-    val previewBg = when (style) {
-        ShardyDesignStyle.LIQUID_GLASS -> Brush.linearGradient(listOf(Color(0xFF0A2463), Color(0xFF3E1F92)))
-        ShardyDesignStyle.BENTO -> Brush.linearGradient(listOf(Color(0xFFF3EBDF), Color(0xFFDCEEFB)))
-        ShardyDesignStyle.PIXEL -> Brush.linearGradient(listOf(Color(0xFF0D1420), Color(0xFF132234)))
-        ShardyDesignStyle.CLASSIC -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerLow))
-    }
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 4.dp else 16.dp)
 
     Column(
         modifier = modifier
             .clip(shape)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else ext.surfaceElevated)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                else ext.surfaceElevated
+            )
             .border(
-                width = if (selected) 1.8.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else ext.cardBorder,
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) accent else ext.cardBorder,
                 shape = shape
             )
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Mini visual thumbnail of the design architecture
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clip(RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 3.dp else 10.dp))
-                .background(previewBg)
-                .padding(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        // Real live miniature preview of each design architecture (Section 2)
+        when (style) {
+            ShardyDesignStyle.LIQUID_GLASS -> {
+                val miniBackdrop = rememberShardyBackdropState()
                 Box(
                     modifier = Modifier
-                        .weight(1.2f)
-                        .height(28.dp)
-                        .clip(RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 2.dp else 8.dp))
-                        .background(
-                            when (style) {
-                                ShardyDesignStyle.LIQUID_GLASS -> Color(0xFF15C2F5)
-                                ShardyDesignStyle.BENTO -> Color(0xFFE7DAFA)
-                                ShardyDesignStyle.PIXEL -> Color(0xFF112030)
-                                ShardyDesignStyle.CLASSIC -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                ) {
+                    // Vivid colorful textured backdrop behind the glass pill
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .shardyGlassBackdropSource(miniBackdrop)
+                    ) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                if (ext.isDark) listOf(Color(0xFF0A1228), Color(0xFF1D1040))
+                                else listOf(Color(0xFFE0F2FE), Color(0xFFF3E8FF))
+                            )
+                        )
+                        drawCircle(
+                            color = Color(0xFF06B6D4),
+                            radius = size.minDimension * 0.44f,
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.36f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFEC4899),
+                            radius = size.minDimension * 0.38f,
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.56f, size.height * 0.62f)
+                        )
+                        drawCircle(
+                            color = Color(0xFFF97316),
+                            radius = size.minDimension * 0.36f,
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.84f, size.height * 0.32f)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF7C3AED),
+                            topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * 0.54f),
+                            size = androidx.compose.ui.geometry.Size(size.width * 0.42f, size.height * 0.28f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f)
+                        )
+                    }
+
+                    // Genuine 6-layer LiquidGlassSurface pill + search dot floating OVER the vivid shapes
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGlassSurface(
+                            modifier = Modifier.weight(1f).height(26.dp),
+                            shape = CircleShape,
+                            style = ext.glassStyle,
+                            backdropState = miniBackdrop,
+                            blurRadiusDp = 12.dp
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(if (ext.isDark) Color.White.copy(0.65f) else Color(0xFF334155).copy(0.65f)))
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(if (ext.isDark) Color.White.copy(0.65f) else Color(0xFF334155).copy(0.65f)))
                             }
+                        }
+                        LiquidGlassSurface(
+                            modifier = Modifier.size(26.dp),
+                            shape = CircleShape,
+                            style = ext.glassStyle,
+                            backdropState = miniBackdrop,
+                            blurRadiusDp = 12.dp
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+                        }
+                    }
+                }
+            }
+
+            ShardyDesignStyle.BENTO -> {
+                val bg = if (ext.isDark) Color(0xFF131824) else Color(0xFFFAF6F0)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(bg)
+                        .padding(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (ext.isDark) Color(0xFF134E4A) else Color(0xFFA7F3D0))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (ext.isDark) Color(0xFF1E3A5F) else Color(0xFFBAE6FD))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (ext.isDark) Color(0xFF3B2866) else Color(0xFFBFA8FF))
                         )
-                        .then(
-                            if (style == ShardyDesignStyle.PIXEL) Modifier.border(1.dp, Color(0xFF22D3EE), RoundedCornerShape(2.dp))
-                            else Modifier
+                        Box(
+                            modifier = Modifier
+                                .weight(0.65f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ext.isDark) Color(0xFF4C1D3D) else Color(0xFFFED7AA))
                         )
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    }
+                }
+            }
+
+            ShardyDesignStyle.PIXEL -> {
+                val bg = if (ext.isDark) Color(0xFF0A1022) else Color(0xFFF3F8FA)
+                val tileBg = if (ext.isDark) Color(0xFF111C38) else Color.White
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(bg)
+                        .border(1.5.dp, accent, RoundedCornerShape(3.dp))
+                        .padding(6.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .background(tileBg, RoundedCornerShape(2.dp))
+                                    .border(1.5.dp, accent, RoundedCornerShape(2.dp))
+                            )
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .background(tileBg, RoundedCornerShape(2.dp))
+                                    .border(1.5.dp, Color(0xFFEC4899), RoundedCornerShape(2.dp))
+                            )
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .background(tileBg, RoundedCornerShape(2.dp))
+                                    .border(1.5.dp, Color(0xFF10B981), RoundedCornerShape(2.dp))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.height(16.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .background(tileBg, RoundedCornerShape(2.dp))
+                                    .border(1.2.dp, accent, RoundedCornerShape(2.dp))
+                            )
+                            Box(
+                                Modifier.size(16.dp)
+                                    .background(accent, RoundedCornerShape(2.dp))
+                            )
+                        }
+                    }
+                }
+            }
+
+            ShardyDesignStyle.CLASSIC -> {
+                val bg = if (ext.isDark) Color(0xFF10131A) else Color(0xFFF3F4F6)
+                val rowBg = if (ext.isDark) Color(0xFF1C212B) else Color.White
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bg)
+                        .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 2.dp else 5.dp))
-                            .background(
-                                when (style) {
-                                    ShardyDesignStyle.LIQUID_GLASS -> Color(0xFF8B5CF6)
-                                    ShardyDesignStyle.BENTO -> Color(0xFFC8F3DC)
-                                    ShardyDesignStyle.PIXEL -> Color(0xFF102030)
-                                    ShardyDesignStyle.CLASSIC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
-                                }
-                            )
-                            .then(
-                                if (style == ShardyDesignStyle.PIXEL) Modifier.border(1.dp, Color(0xFFEC4899), RoundedCornerShape(2.dp))
-                                else Modifier
-                            )
+                        Modifier.fillMaxWidth().height(16.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(rowBg)
+                            .border(0.75.dp, ext.cardBorder, RoundedCornerShape(5.dp))
                     )
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(if (style == ShardyDesignStyle.PIXEL) 2.dp else 5.dp))
-                            .background(
-                                when (style) {
-                                    ShardyDesignStyle.LIQUID_GLASS -> Color(0xFFF97316)
-                                    ShardyDesignStyle.BENTO -> Color(0xFFFCE2EE)
-                                    ShardyDesignStyle.PIXEL -> Color(0xFF102030)
-                                    ShardyDesignStyle.CLASSIC -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)
-                                }
-                            )
-                            .then(
-                                if (style == ShardyDesignStyle.PIXEL) Modifier.border(1.dp, Color(0xFF22C55E), RoundedCornerShape(2.dp))
-                                else Modifier
-                            )
+                        Modifier.fillMaxWidth().height(16.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(rowBg)
+                            .border(0.75.dp, ext.cardBorder, RoundedCornerShape(5.dp))
                     )
+                    Box(
+                        Modifier.fillMaxWidth().height(18.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(ext.textMuted))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(ext.textMuted))
+                        }
+                    }
                 }
             }
         }
+
+        // Clean bottom label + crisp check icon (never covers preview!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1311,15 +1473,15 @@ private fun DesignStylePickerCard(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
             if (selected) {
                 Icon(
                     Icons.Outlined.CheckCircle,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
+                    tint = accent,
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }
@@ -1575,53 +1737,99 @@ private fun LiveThemePreviewStrip(
     themeMode: ShardyThemeMode
 ) {
     val extended = LocalExtendedColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
     val previewBg = if (themeMode.isDark) {
         if (themeMode == ShardyThemeMode.AMOLED_DARK) Color.Black else Color(palette.darkBgArgb)
     } else {
         if (themeMode == ShardyThemeMode.WARM_CREAM) CreamBackground else Color(palette.lightBgArgb)
     }
-    val bubbleGradient = Brush.linearGradient(
-        listOf(Color(palette.floatingAccentStartHex), Color(palette.floatingAccentEndHex))
-    )
+    var demoSwitch by remember { mutableStateOf(true) }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(previewBg)
-            .border(1.dp, extended.cardBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .border(1.2.dp, primary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "پیش‌نمایش زنده: ${palette.titleFa}",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (themeMode.isDark) Color.White else Color(0xFF0F172A),
-                maxLines = 1
-            )
-            Text(
-                text = "رنگ اصلی، کارت‌ها و حباب ویسپر هم‌زمان عوض می‌شوند",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (themeMode.isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(bubbleGradient)
-                .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-            contentAlignment = Alignment.Center
+        // Row 1: Mini-card title + accent Badge + circular floating icon
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.shardy_logo_circle),
-                contentDescription = null,
-                modifier = Modifier.size(30.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "پیش‌نمایش زنده: ${palette.titleFa}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (themeMode.isDark) Color.White else Color(0xFF0F172A)
+                )
+                Text(
+                    text = "اعمال فوری روی کل برنامه و حباب شناور",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (themeMode.isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
+                )
+            }
+            StatusPill(
+                text = "فعال",
+                containerColor = primaryContainer,
+                contentColor = onPrimaryContainer
+            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .border(1.5.dp, primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.shardy_logo_circle),
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp).clip(CircleShape)
+                )
+            }
+        }
+
+        // Row 2: Live Primary Button + Accent Switch + Accent Progress Indicator
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(primary)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "دکمه اصلی",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = onPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            LinearProgressIndicator(
+                progress = { 0.68f },
+                modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape),
+                color = primary,
+                trackColor = primaryContainer
+            )
+            Switch(
+                checked = demoSwitch,
+                onCheckedChange = { demoSwitch = it },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = primary,
+                    checkedThumbColor = onPrimary
+                )
             )
         }
     }
@@ -1687,7 +1895,7 @@ private fun SettingsActionRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1708,8 +1916,7 @@ private fun SettingsActionRow(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
                 Text(
                     text = subtitle,
@@ -1719,8 +1926,6 @@ private fun SettingsActionRow(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.width(10.dp))
 
         FilledTonalButton(
             onClick = onClick,

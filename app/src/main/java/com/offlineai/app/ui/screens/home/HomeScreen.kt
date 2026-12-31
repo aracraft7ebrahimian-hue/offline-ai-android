@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -229,11 +233,14 @@ private fun LiquidGlassHome(
     val strings = shardyStrings()
     val dark = ext.isDark
 
+    val navBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars
+        .asPaddingValues().calculateBottomPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Bottom padding = floating bar + spacing + nav bar so content scrolls cleanly BEHIND the glass pill
         item {
             ShardyHomeTopHeader(
                 onOpenModels = onOpenModels,
@@ -259,20 +266,27 @@ private fun LiquidGlassHome(
                         brush = ext.accentBrush
                     )
                 )
-                Text(
-                    text = strings.heroChatSub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
-        // Vivid Cosmic Hero Banner (NOT milky glass!)
+        // Vivid Cosmic Hero Banner (Single-layer, clean, NOT milky glass!)
         item {
             val heroBrush = if (dark) {
-                Brush.linearGradient(listOf(Color(0xFF0E295E), Color(0xFF28195E), Color(0xFF0A3D5C)))
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFF0E295E),
+                        Color(0xFF28195E),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    )
+                )
             } else {
-                Brush.linearGradient(listOf(Color(0xFF0E7490), Color(0xFF4338CA), Color(0xFF7E22CE)))
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary,
+                        Color(0xFF4338CA),
+                        Color(0xFF7E22CE)
+                    )
+                )
             }
             Box(
                 modifier = Modifier
@@ -285,65 +299,44 @@ private fun LiquidGlassHome(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            StatusPill(
-                                text = if (isChatReady) strings.offlineReadyBadge else strings.onlineReadyBadge,
-                                containerColor = Color.White.copy(alpha = 0.18f),
-                                contentColor = Color.White
-                            )
                             Text(
                                 text = strings.heroChatTitle,
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 color = Color.White
                             )
+                            Text(
+                                text = strings.heroChatSub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.90f)
+                            )
                         }
                         Image(
                             painter = painterResource(R.drawable.shardy_logo_circle),
                             contentDescription = strings.appName,
-                            modifier = Modifier.size(54.dp).clip(CircleShape)
+                            modifier = Modifier.size(48.dp).clip(CircleShape)
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ShardyAdaptivePrimaryControl(
-                            shapeMode = ext.actionControlShape,
-                            label = strings.offlineChatBtn,
-                            icon = Icons.Outlined.CloudOff,
-                            active = isChatReady,
-                            onTrigger = onOpenChatOffline,
-                            modifier = Modifier.weight(1.2f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .height(50.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White)
-                                .expressiveClickable(onClick = onOpenChatOnline)
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.onlineChatBtn,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF0A1324),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    ShardyHeroChatActions(
+                        shapeMode = ext.actionControlShape,
+                        offlineLabel = strings.offlineChatBtn,
+                        onlineLabel = strings.onlineChatBtn,
+                        isChatReady = isChatReady,
+                        onOpenChatOffline = onOpenChatOffline,
+                        onOpenChatOnline = onOpenChatOnline,
+                        onlineContainer = Color.White,
+                        onlineInk = Color(0xFF0A1324),
+                        cornerDp = 18.dp
+                    )
                 }
             }
         }
 
-        // 6 Vivid Colorful Gradient Feature Cards (EXACT Ref 1 2×3 Grid — each section its own color!)
+        // 6 Vivid Colorful Gradient Feature Cards (EXACT Ref 1 2×3 Grid — single-layer: title + 1 short sentence!)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -357,7 +350,7 @@ private fun LiquidGlassHome(
                     )
                     VividGradientFeatureTile(
                         title = strings.featureVoiceTitle,
-                        subtitle = if (isAsrReady) strings.readyBadge else strings.downloadBadge,
+                        subtitle = strings.featureVoiceSub,
                         icon = Icons.Outlined.Mic,
                         colors = listOf(Color(0xFF4338CA), Color(0xFF9333EA)),
                         onClick = onOpenRecord,
@@ -421,6 +414,93 @@ private fun LiquidGlassHome(
     }
 }
 
+/**
+ * Clean non-overlapping Offline/Online chat action layout:
+ * - BUTTON mode: side-by-side equal buttons.
+ * - SWITCH / SLIDER mode: full-width ShardyAdaptivePrimaryControl so «شاردی آفلاین» + Switch
+ *   never clip, overlap, or truncate even on 360dp width with 1.3x large system font.
+ */
+@Composable
+private fun ShardyHeroChatActions(
+    shapeMode: com.offlineai.app.core.storage.ActionControlShape,
+    offlineLabel: String,
+    onlineLabel: String,
+    isChatReady: Boolean,
+    onOpenChatOffline: () -> Unit,
+    onOpenChatOnline: () -> Unit,
+    onlineContainer: Color,
+    onlineInk: Color,
+    cornerDp: Dp
+) {
+    val onlineShape = RoundedCornerShape(cornerDp)
+    if (shapeMode == com.offlineai.app.core.storage.ActionControlShape.BUTTON) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShardyAdaptivePrimaryControl(
+                shapeMode = shapeMode,
+                label = offlineLabel,
+                icon = Icons.Outlined.CloudOff,
+                active = isChatReady,
+                onTrigger = onOpenChatOffline,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clip(onlineShape)
+                    .background(onlineContainer)
+                    .expressiveClickable(onClick = onOpenChatOnline)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = onlineLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = onlineInk,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ShardyAdaptivePrimaryControl(
+                shapeMode = shapeMode,
+                label = offlineLabel,
+                icon = Icons.Outlined.CloudOff,
+                active = isChatReady,
+                onTrigger = onOpenChatOffline,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(onlineShape)
+                    .background(onlineContainer)
+                    .expressiveClickable(onClick = onOpenChatOnline)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = onlineLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = onlineInk,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun VividGradientFeatureTile(
     title: String,
@@ -433,7 +513,7 @@ private fun VividGradientFeatureTile(
     val shape = RoundedCornerShape(22.dp)
     Box(
         modifier = modifier
-            .height(112.dp)
+            .heightIn(min = 106.dp)
             .clip(shape)
             .background(Brush.linearGradient(colors))
             .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
@@ -441,54 +521,33 @@ private fun VividGradientFeatureTile(
             .padding(14.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.90f),
-                        maxLines = 2
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color.White,
+                    maxLines = 2
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 2
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.95f),
+                modifier = Modifier.size(28.dp)
+            )
         }
     }
 }
@@ -520,12 +579,13 @@ private fun PixelHome(
     val dark = ext.isDark
     val pixelBg = if (dark) Color(0xFF0A1022) else Color(0xFFF3F8FA)
     val pixelCard = if (dark) Color(0xFF101933) else Color.White
-    val cyan = if (dark) Color(0xFF22D3EE) else Color(0xFF0E7490)
+    val pixelAccent = MaterialTheme.colorScheme.primary
     val pixelShape = RoundedCornerShape(4.dp)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(pixelBg),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -543,7 +603,7 @@ private fun PixelHome(
                     .fillMaxWidth()
                     .clip(pixelShape)
                     .background(if (dark) Color(0xFF0E1B3A) else Color(0xFFE6F6F9))
-                    .border(2.dp, cyan, pixelShape)
+                    .border(2.dp, pixelAccent, pixelShape)
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -561,15 +621,15 @@ private fun PixelHome(
                             Text(
                                 text = strings.heroChatSub,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cyan
+                                color = pixelAccent
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(pixelShape)
-                                .background(cyan.copy(alpha = 0.16f))
-                                .border(2.dp, cyan, pixelShape),
+                                .background(pixelAccent.copy(alpha = 0.16f))
+                                .border(2.dp, pixelAccent, pixelShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -580,43 +640,17 @@ private fun PixelHome(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(pixelShape)
-                                .background(cyan)
-                                .expressiveClickable(onClick = onOpenChatOffline),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.offlineChatBtn,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (dark) Color(0xFF04121F) else Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(pixelShape)
-                                .background(pixelCard)
-                                .border(2.dp, ext.sections.chat, pixelShape)
-                                .expressiveClickable(onClick = onOpenChatOnline),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.onlineChatBtn,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    ShardyHeroChatActions(
+                        shapeMode = ext.actionControlShape,
+                        offlineLabel = strings.offlineChatBtn,
+                        onlineLabel = strings.onlineChatBtn,
+                        isChatReady = isChatReady,
+                        onOpenChatOffline = onOpenChatOffline,
+                        onOpenChatOnline = onOpenChatOnline,
+                        onlineContainer = pixelCard,
+                        onlineInk = MaterialTheme.colorScheme.onSurface,
+                        cornerDp = 4.dp
+                    )
                 }
             }
         }
@@ -790,9 +824,10 @@ private fun BentoHome(
     val inkOnCard = if (dark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
     val subInkOnCard = if (dark) Color(0xFFCBD5E1) else Color(0xFF1E293B)
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(bentoBg),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp + navBottom),
         verticalArrangement = Arrangement.spacedBy(gap)
     ) {
         item {
@@ -1216,33 +1251,17 @@ private fun ClassicHome(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        ShardyAdaptivePrimaryControl(
-                            shapeMode = ext.actionControlShape,
-                            label = strings.offlineChatBtn,
-                            icon = Icons.Outlined.CloudOff,
-                            active = isChatReady,
-                            onTrigger = onOpenChatOffline,
-                            modifier = Modifier.weight(1.2f)
-                        )
-                        Surface(
-                            shape = shape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .height(50.dp)
-                                .clickable(onClick = onOpenChatOnline)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = strings.onlineChatBtn,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                    ShardyHeroChatActions(
+                        shapeMode = ext.actionControlShape,
+                        offlineLabel = strings.offlineChatBtn,
+                        onlineLabel = strings.onlineChatBtn,
+                        isChatReady = isChatReady,
+                        onOpenChatOffline = onOpenChatOffline,
+                        onOpenChatOnline = onOpenChatOnline,
+                        onlineContainer = MaterialTheme.colorScheme.secondaryContainer,
+                        onlineInk = MaterialTheme.colorScheme.onSecondaryContainer,
+                        cornerDp = 14.dp
+                    )
                 }
             }
         }

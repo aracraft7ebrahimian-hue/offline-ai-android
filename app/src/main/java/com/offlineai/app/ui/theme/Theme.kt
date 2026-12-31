@@ -37,6 +37,9 @@ import com.offlineai.app.core.storage.ShardyDesignStyle
 import com.offlineai.app.core.storage.ShardyThemeMode
 import com.offlineai.app.core.storage.ShardyUiLanguage
 
+import android.os.Build
+import kotlin.math.pow
+
 /**
  * Distinct, WCAG-accessible section accent colors (zero monotonous green).
  */
@@ -52,6 +55,126 @@ data class ShardySectionAccents(
     val monitor: Color
 )
 
+/**
+ * Unified Liquid Glass visual specification (Section 7 of DESIGN.md).
+ * Shared verbatim by Floating Bottom Bar, Detached Search Button, Settings Live Preview,
+ * and Wispr Flow Floating Capsule so every glass surface has identical refraction, tint,
+ * specular highlight, rim, and outer-only shadow.
+ */
+@Immutable
+data class GlassStyle(
+    val isDark: Boolean,
+    val material: GlassMaterialMode,
+    val useLiveBlur: Boolean,
+    val useEdgeRefraction: Boolean,
+    val blurRadiusBarDp: Dp,
+    val blurRadiusBubbleDp: Dp,
+    val refractionBandDp: Dp,
+    val tintBase: Color,
+    val tintTopOverlay: Color,
+    val tintAccent: Color,
+    val saturationBoost: Float,
+    val rimWidthDp: Dp,
+    val rimTop: Color,
+    val rimSide: Color,
+    val rimBottom: Color,
+    val specularTopAlpha: Float,
+    val outerShadowAlpha: Float,
+    val outerShadowOffsetYDp: Dp,
+    val outerShadowBlurDp: Dp,
+    val noiseAlpha: Float,
+    val fallbackGradientTop: Color,
+    val fallbackGradientBottom: Color
+)
+
+fun buildGlassStyle(
+    isDark: Boolean,
+    material: GlassMaterialMode,
+    accent: Color,
+    isLowRam: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT
+): GlassStyle {
+    val frosted = material == GlassMaterialMode.FROSTED
+    val useLiveBlur = !isLowRam && sdkInt >= Build.VERSION_CODES.S
+    val useEdgeRefraction = useLiveBlur && sdkInt >= Build.VERSION_CODES.TIRAMISU
+    // When AGSL edge refraction isn't available (< API 33), strengthen rim highlight slightly per spec 7.2
+    val rimBoost = if (useEdgeRefraction) 0f else 0.06f
+    return if (isDark) {
+        GlassStyle(
+            isDark = true,
+            material = material,
+            useLiveBlur = useLiveBlur,
+            useEdgeRefraction = useEdgeRefraction,
+            blurRadiusBarDp = if (frosted) 26.dp else 22.dp,
+            blurRadiusBubbleDp = if (frosted) 20.dp else 16.dp,
+            refractionBandDp = 11.dp,
+            tintBase = Color.Black.copy(alpha = if (frosted) 0.28f else 0.22f),
+            tintTopOverlay = Color.White.copy(alpha = if (frosted) 0.10f else 0.07f),
+            tintAccent = accent.copy(alpha = 0.065f),
+            saturationBoost = 1.30f,
+            rimWidthDp = if (useEdgeRefraction) 1.25.dp else 1.4.dp,
+            rimTop = Color.White.copy(alpha = (0.62f + rimBoost).coerceAtMost(0.70f)),
+            rimSide = Color.White.copy(alpha = 0.15f),
+            rimBottom = Color.White.copy(alpha = 0.10f),
+            specularTopAlpha = 0.24f,
+            outerShadowAlpha = 0.34f,
+            outerShadowOffsetYDp = 8.dp,
+            outerShadowBlurDp = 26.dp,
+            noiseAlpha = 0.025f,
+            fallbackGradientTop = Color(0xFF1C1C22).copy(alpha = if (frosted) 0.74f else 0.68f),
+            fallbackGradientBottom = Color(0xFF1C1C22).copy(alpha = if (frosted) 0.64f else 0.56f)
+        )
+    } else {
+        GlassStyle(
+            isDark = false,
+            material = material,
+            useLiveBlur = useLiveBlur,
+            useEdgeRefraction = useEdgeRefraction,
+            blurRadiusBarDp = if (frosted) 26.dp else 22.dp,
+            blurRadiusBubbleDp = if (frosted) 20.dp else 16.dp,
+            refractionBandDp = 11.dp,
+            tintBase = Color.White.copy(alpha = if (frosted) 0.26f else 0.18f),
+            tintTopOverlay = Color.White.copy(alpha = 0.03f),
+            tintAccent = accent.copy(alpha = 0.06f),
+            saturationBoost = 1.35f,
+            rimWidthDp = if (useEdgeRefraction) 1.25.dp else 1.4.dp,
+            rimTop = Color.White.copy(alpha = (0.66f + rimBoost).coerceAtMost(0.72f)),
+            rimSide = Color.White.copy(alpha = 0.16f),
+            rimBottom = Color.White.copy(alpha = 0.22f),
+            specularTopAlpha = 0.28f,
+            outerShadowAlpha = 0.14f,
+            outerShadowOffsetYDp = 8.dp,
+            outerShadowBlurDp = 26.dp,
+            noiseAlpha = 0.025f,
+            fallbackGradientTop = Color.White.copy(alpha = if (frosted) 0.68f else 0.60f),
+            fallbackGradientBottom = Color.White.copy(alpha = if (frosted) 0.48f else 0.40f)
+        )
+    }
+}
+
+/** WCAG 2.1 relative luminance for accurate ≥ 4.5:1 foreground contrast selection. */
+fun colorRelativeLuminance(color: Color): Double {
+    fun linearize(c: Float): Double {
+        val v = c.toDouble()
+        return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    }
+    return 0.2126 * linearize(color.red) + 0.7152 * linearize(color.green) + 0.0722 * linearize(color.blue)
+}
+
+fun contrastRatio(a: Color, b: Color): Double {
+    val la = colorRelativeLuminance(a)
+    val lb = colorRelativeLuminance(b)
+    val hi = maxOf(la, lb)
+    val lo = minOf(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+}
+
+fun accessibleOnColor(background: Color): Color {
+    val darkInk = Color(0xFF060A11)
+    val lightInk = Color.White
+    return if (contrastRatio(background, darkInk) >= contrastRatio(background, lightInk)) darkInk else lightInk
+}
+
 @Immutable
 data class OfflineAiExtendedColors(
     val themeMode: ShardyThemeMode,
@@ -62,6 +185,12 @@ data class OfflineAiExtendedColors(
     val bentoCornerStyle: BentoCornerStyle = BentoCornerStyle.ROUND,
     val bentoDensityMode: BentoDensityMode = BentoDensityMode.COMFORTABLE,
     val isLowRamDevice: Boolean = false,
+    val glassStyle: GlassStyle = buildGlassStyle(
+        isDark = true,
+        material = GlassMaterialMode.TRANSPARENT,
+        accent = BrandCyan,
+        isLowRam = false
+    ),
     val cardBorder: Color,
     val surfaceElevated: Color,
     val surfaceHighlight: Color,
@@ -84,9 +213,9 @@ data class OfflineAiExtendedColors(
 
     val cardCornerDp: Dp
         get() = when (designStyle) {
-            ShardyDesignStyle.LIQUID_GLASS -> 26.dp
+            ShardyDesignStyle.LIQUID_GLASS -> 24.dp
             ShardyDesignStyle.BENTO -> bentoCornerStyle.radiusDp.dp
-            ShardyDesignStyle.PIXEL -> 24.dp
+            ShardyDesignStyle.PIXEL -> 4.dp
             ShardyDesignStyle.CLASSIC -> 14.dp
         }
 
@@ -97,11 +226,8 @@ data class OfflineAiExtendedColors(
             else -> 12.dp
         }
 
-    /** ZedSecure-derived glass surface tone adapting to Transparent vs Frosted + low-RAM mode. */
-    fun cardContainerColor(fallback: Color): Color = when (designStyle) {
-        ShardyDesignStyle.LIQUID_GLASS -> glassFill
-        else -> fallback
-    }
+    /** Adaptive card surface color (cards stay crisp & solid/gradient — glass is strictly for floating chrome). */
+    fun cardContainerColor(fallback: Color): Color = fallback
 }
 
 private val DarkSectionAccents = ShardySectionAccents(
@@ -136,11 +262,11 @@ val LocalExtendedColors = staticCompositionLocalOf {
         textMuted = NavyTextMuted,
         accentStart = BrandCyan,
         accentEnd = BrandViolet,
-        glassFill = Color(0x6622283A),
-        glassChrome = Color(0x88181E2E),
+        glassFill = Color(0x40181E2E),
+        glassChrome = Color(0x38000000),
         glassBorder = Color(0x66FFFFFF),
-        glassRimHi = Color(0x88FFFFFF),
-        glassRimLo = Color(0x33FFFFFF),
+        glassRimHi = Color(0xA6FFFFFF),
+        glassRimLo = Color(0x1AFFFFFF),
         statusSuccessText = StatusSuccess,
         statusWarningText = StatusWarning,
         statusErrorText = StatusError,
@@ -183,17 +309,17 @@ private fun buildShardyColorScheme(
 
     darkColorScheme(
         primary = primary,
-        onPrimary = Color(0xFF060A11),
-        primaryContainer = lerp(baseBg, primary, 0.26f),
-        onPrimaryContainer = lerp(Color.White, primary, 0.18f),
+        onPrimary = accessibleOnColor(primary),
+        primaryContainer = lerp(baseBg, primary, 0.28f),
+        onPrimaryContainer = lerp(Color.White, primary, 0.14f),
         secondary = secondary,
-        onSecondary = Color(0xFF080C14),
-        secondaryContainer = lerp(baseBg, secondary, 0.24f),
-        onSecondaryContainer = lerp(Color.White, secondary, 0.16f),
+        onSecondary = accessibleOnColor(secondary),
+        secondaryContainer = lerp(baseBg, secondary, 0.26f),
+        onSecondaryContainer = lerp(Color.White, secondary, 0.14f),
         tertiary = tertiary,
-        onTertiary = Color(0xFF0F0618),
-        tertiaryContainer = lerp(baseBg, tertiary, 0.24f),
-        onTertiaryContainer = lerp(Color.White, tertiary, 0.16f),
+        onTertiary = accessibleOnColor(tertiary),
+        tertiaryContainer = lerp(baseBg, tertiary, 0.26f),
+        onTertiaryContainer = lerp(Color.White, tertiary, 0.14f),
         background = baseBg,
         onBackground = Color(0xFFF6F8FF),
         surface = surface,
@@ -214,9 +340,16 @@ private fun buildShardyColorScheme(
     )
 } else {
     val warm = themeMode == ShardyThemeMode.WARM_CREAM
-    val primary = Color(palette.lightPrimaryArgb)
-    val secondary = Color(palette.lightSecondaryArgb)
-    val tertiary = Color(palette.darkTertiaryArgb).let { lerp(it, Color(0xFF1E1B4B), 0.35f) }
+    val rawPrimary = Color(palette.lightPrimaryArgb)
+    // Guarantee ≥ 4.5:1 contrast for primary accent on light surfaces
+    val primary = if (contrastRatio(rawPrimary, Color.White) < 4.5) {
+        lerp(rawPrimary, Color(0xFF0A0F1A), 0.28f)
+    } else rawPrimary
+    val rawSecondary = Color(palette.lightSecondaryArgb)
+    val secondary = if (contrastRatio(rawSecondary, Color.White) < 4.5) {
+        lerp(rawSecondary, Color(0xFF0A0F1A), 0.24f)
+    } else rawSecondary
+    val tertiary = Color(palette.darkTertiaryArgb).let { lerp(it, Color(0xFF1E1B4B), 0.42f) }
     val rawLightBg = Color(palette.lightBgArgb)
     val baseBg = when {
         warm -> lerp(CreamBackground, rawLightBg, 0.35f)
@@ -231,20 +364,23 @@ private fun buildShardyColorScheme(
     val surfaceHighest = lerp(baseBg, primary, 0.145f)
     val outline = lerp(Color(0xFFC2CCD8), primary, 0.24f)
     val outlineVariant = lerp(Color(0xFFD6DFE8), primary, 0.15f)
+    val primaryContainer = lerp(Color.White, primary, 0.15f)
+    val secondaryContainer = lerp(Color.White, secondary, 0.15f)
+    val tertiaryContainer = lerp(Color.White, tertiary, 0.15f)
 
     lightColorScheme(
         primary = primary,
-        onPrimary = Color.White,
-        primaryContainer = lerp(Color.White, primary, 0.14f),
-        onPrimaryContainer = lerp(Color(0xFF0A0F1A), primary, 0.35f),
+        onPrimary = accessibleOnColor(primary),
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = lerp(Color(0xFF0A0F1A), primary, 0.30f),
         secondary = secondary,
-        onSecondary = Color.White,
-        secondaryContainer = lerp(Color.White, secondary, 0.14f),
-        onSecondaryContainer = lerp(Color(0xFF0A0F1A), secondary, 0.35f),
+        onSecondary = accessibleOnColor(secondary),
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = lerp(Color(0xFF0A0F1A), secondary, 0.30f),
         tertiary = tertiary,
-        onTertiary = Color.White,
-        tertiaryContainer = lerp(Color.White, tertiary, 0.14f),
-        onTertiaryContainer = lerp(Color(0xFF120A24), tertiary, 0.35f),
+        onTertiary = accessibleOnColor(tertiary),
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = lerp(Color(0xFF120A24), tertiary, 0.30f),
         background = baseBg,
         onBackground = Color(0xFF0B1324),
         surface = surface,
@@ -347,26 +483,23 @@ fun OfflineAiTheme(
     bentoCornerStyle: BentoCornerStyle = BentoCornerStyle.ROUND,
     bentoDensityMode: BentoDensityMode = BentoDensityMode.COMFORTABLE,
     uiLanguage: ShardyUiLanguage = ShardyUiLanguage.FA,
+    forceLowRamOverride: Boolean? = null,
+    sdkIntOverride: Int = Build.VERSION.SDK_INT,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val isLowRam = remember(context) { detectLowRamDevice(context) }
+    val detectedLowRam = remember(context) { detectLowRamDevice(context) }
+    val isLowRam = forceLowRamOverride ?: detectedLowRam
     val colorScheme = buildShardyColorScheme(themeMode, colorPalette, designStyle)
     val strings = ShardyStringCatalog.forLanguage(uiLanguage)
-    val frosted = glassMaterial == GlassMaterialMode.FROSTED || isLowRam
-
-    // ZedSecure GlassPalette.of(dark, prefs) derived translucent / frosted fill tokens
-    val glassFill = when {
-        themeMode.isDark && frosted -> colorScheme.surface.copy(alpha = 0.88f)
-        themeMode.isDark -> colorScheme.surface.copy(alpha = 0.56f)
-        frosted -> Color.White.copy(alpha = 0.90f)
-        else -> Color.White.copy(alpha = 0.66f)
-    }
-    val glassChrome = when {
-        themeMode.isDark && frosted -> colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-        themeMode.isDark -> colorScheme.surfaceContainerHigh.copy(alpha = 0.68f)
-        frosted -> Color.White.copy(alpha = 0.94f)
-        else -> Color.White.copy(alpha = 0.74f)
+    val glassStyle = remember(themeMode.isDark, glassMaterial, colorScheme.primary, isLowRam, sdkIntOverride) {
+        buildGlassStyle(
+            isDark = themeMode.isDark,
+            material = glassMaterial,
+            accent = colorScheme.primary,
+            isLowRam = isLowRam,
+            sdkInt = sdkIntOverride
+        )
     }
 
     val extended = if (themeMode.isDark) {
@@ -379,17 +512,18 @@ fun OfflineAiTheme(
             bentoCornerStyle = bentoCornerStyle,
             bentoDensityMode = bentoDensityMode,
             isLowRamDevice = isLowRam,
+            glassStyle = glassStyle,
             cardBorder = if (designStyle == ShardyDesignStyle.LIQUID_GLASS) Color(0x40FFFFFF) else colorScheme.outline,
             surfaceElevated = colorScheme.surfaceContainerHigh,
             surfaceHighlight = colorScheme.surfaceContainerHighest,
             textMuted = Color(0xFFAAB8D0),
             accentStart = colorScheme.primary,
             accentEnd = colorScheme.tertiary,
-            glassFill = glassFill,
-            glassChrome = glassChrome,
-            glassBorder = Color(0x4DFFFFFF),
-            glassRimHi = Color(0x8AFFFFFF),
-            glassRimLo = Color(0x28FFFFFF),
+            glassFill = glassStyle.tintBase,
+            glassChrome = glassStyle.tintBase,
+            glassBorder = glassStyle.rimSide,
+            glassRimHi = glassStyle.rimTop,
+            glassRimLo = glassStyle.rimBottom,
             statusSuccessText = Color(0xFF34D399),
             statusWarningText = Color(0xFFFBBF24),
             statusErrorText = Color(0xFFF87171),
@@ -406,17 +540,18 @@ fun OfflineAiTheme(
             bentoCornerStyle = bentoCornerStyle,
             bentoDensityMode = bentoDensityMode,
             isLowRamDevice = isLowRam,
+            glassStyle = glassStyle,
             cardBorder = if (designStyle == ShardyDesignStyle.LIQUID_GLASS) Color(0x360F172A) else colorScheme.outline,
             surfaceElevated = colorScheme.surfaceContainerHigh,
             surfaceHighlight = colorScheme.surfaceContainerHighest,
             textMuted = Color(0xFF475569),
             accentStart = colorScheme.primary,
             accentEnd = colorScheme.secondary,
-            glassFill = glassFill,
-            glassChrome = glassChrome,
-            glassBorder = Color(0xB8FFFFFF),
-            glassRimHi = Color.White,
-            glassRimLo = Color(0x300F172A),
+            glassFill = glassStyle.tintBase,
+            glassChrome = glassStyle.tintBase,
+            glassBorder = glassStyle.rimSide,
+            glassRimHi = glassStyle.rimTop,
+            glassRimLo = glassStyle.rimBottom,
             statusSuccessText = StatusSuccessDarkText,
             statusWarningText = StatusWarningDarkText,
             statusErrorText = StatusErrorDarkText,

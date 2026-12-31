@@ -70,17 +70,18 @@ import com.offlineai.app.ui.theme.rememberReduceMotion
 @Composable
 fun ModernCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = Dp.Unspecified,
     highlightBorder: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit
 ) {
     val extended = LocalExtendedColors.current
-    val shape = RoundedCornerShape(cornerRadius)
+    val resolvedCorner = if (cornerRadius == Dp.Unspecified) extended.cardCornerDp else cornerRadius
+    val shape = RoundedCornerShape(resolvedCorner)
     val border = if (highlightBorder) {
-        BorderStroke(1.2.dp, extended.accentBrush)
+        BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary)
     } else {
         BorderStroke(1.dp, extended.cardBorder)
     }
@@ -92,8 +93,8 @@ fun ModernCard(
             .then(if (onClick != null) Modifier.expressiveClickable(onClick = onClick) else Modifier),
         shape = shape,
         color = containerColor,
-        tonalElevation = if (extended.isDark) 2.dp else 1.dp,
-        shadowElevation = if (extended.isDark) 6.dp else 2.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         border = border
     ) {
         Box(modifier = Modifier.padding(contentPadding)) {
@@ -119,8 +120,8 @@ fun ShardyGlassHeroCard(
     val bgBrush = if (extended.isDark) {
         Brush.linearGradient(
             listOf(
-                extended.glassFill,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                MaterialTheme.colorScheme.surfaceContainer,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                 MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
             )
         )
@@ -161,7 +162,7 @@ fun GradientActionButton(
     enabled: Boolean = true
 ) {
     val extended = LocalExtendedColors.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(if (extended.designStyle == com.offlineai.app.core.storage.ShardyDesignStyle.PIXEL) 4.dp else 18.dp)
     val bgBrush = if (enabled) {
         extended.accentBrush
     } else {
@@ -179,7 +180,7 @@ fun GradientActionButton(
             .clip(shape)
             .background(bgBrush)
             .expressiveClickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -191,17 +192,16 @@ fun GradientActionButton(
                     imageVector = icon,
                     contentDescription = null,
                     tint = fgColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(7.dp))
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = fgColor,
                 maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
         }
     }
@@ -217,7 +217,8 @@ fun StatusPill(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = containerColor
+        color = containerColor,
+        tonalElevation = 0.dp
     ) {
         Text(
             text = text,
@@ -225,7 +226,6 @@ fun StatusPill(
             color = contentColor,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
@@ -398,21 +398,19 @@ fun PersianScreenTopBar(
             Spacer(modifier = Modifier.width(12.dp))
         }
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
             }
         }

@@ -125,61 +125,34 @@ fun FloatingVoiceToggleCard(
         highlightBorder = isRunning,
         contentPadding = PaddingValues(16.dp)
     ) {
+        val strings = com.offlineai.app.core.i18n.shardyStrings()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.shardy_logo_circle),
-                        contentDescription = "آیکون شناور شاردی",
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                val strings = com.offlineai.app.core.i18n.shardyStrings()
+                Image(
+                    painter = painterResource(R.drawable.shardy_logo_circle),
+                    contentDescription = strings.floatingTitle,
+                    modifier = Modifier.size(38.dp).clip(CircleShape)
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = strings.floatingTitle,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusPill(
-                            text = when {
-                                isRunning && isHidden -> strings.floatingHidden
-                                isRunning -> strings.floatingOn
-                                else -> strings.floatingOff
-                            },
-                            containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
-                            contentColor = if (isRunning) extended.statusSuccessText else extended.statusWarningText
-                        )
-                        val modeLabel = when {
-                            visibilityMode == FloatingVisibilityMode.ONLY_WHEN_TYPING -> strings.floatingOnlyTyping
-                            deliveryMode == FloatingDeliveryMode.DIRECT_INSERT && isA11yConnected -> "درج مستقیم"
-                            else -> strings.floatingAlways
-                        }
-                        StatusPill(
-                            text = modeLabel,
-                            containerColor = extended.surfaceElevated,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    StatusPill(
+                        text = when {
+                            isRunning && isHidden -> strings.floatingHidden
+                            isRunning -> strings.floatingOn
+                            else -> strings.floatingOff
+                        },
+                        containerColor = if (isRunning) StatusSuccess.copy(alpha = 0.16f) else StatusWarning.copy(alpha = 0.15f),
+                        contentColor = if (isRunning) extended.statusSuccessText else extended.statusWarningText
+                    )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Switch(
                     checked = isRunning,
                     onCheckedChange = { enable ->
@@ -215,10 +188,9 @@ fun FloatingVoiceToggleCard(
                 )
             }
 
-            // Full readable localized description (never truncated or hidden under Switch!)
-            val descStrings = com.offlineai.app.core.i18n.shardyStrings()
+            // Single concise sentence — never clipped or truncated
             Text(
-                text = descStrings.floatingSub,
+                text = strings.floatingSub,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
